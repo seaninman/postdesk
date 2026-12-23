@@ -12,7 +12,7 @@ export function createCloudApp({ store, env, origin, ...options }) {
   const url = new URL(origin)
   check(url.origin === origin && url.protocol === 'https:', 'Configure an HTTPS origin.')
   const revision = digest(password)
-  const { route, tick, isPaused, cleanup } = createRouter({
+  const { route, tick, isPaused, cleanup, nextBalance, syncBalance } = createRouter({
     ...options,
     store,
     env,
@@ -40,6 +40,8 @@ export function createCloudApp({ store, env, origin, ...options }) {
       })
     },
     tick,
+    nextBalance,
+    syncBalance,
     isPaused,
     cleanup,
   }

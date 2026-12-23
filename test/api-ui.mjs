@@ -28,7 +28,13 @@ const photo = await sharp({ create: { width: 50, height: 50, channels: 3, backgr
   .webp()
   .toBuffer()
 let checks = 0
+let creditChecks = 0
 const providers = {
+  credits: async (tokens) => {
+    assert.equal(tokens.accessToken, accessToken)
+    creditChecks++
+    return { paid: 15000, free: 20500, total: 35500, expires: null }
+  },
   checkReply: async ({ id }) => {
     checks++
     return {
@@ -140,6 +146,20 @@ try {
     .locator('article img.profilePhoto')
     .first()
     .evaluate((img) => img.decode())
+  await click('Usage')
+  await click('Refresh from X')
+  await dialog.getByLabel('X profile').waitFor()
+  assert.equal(await dialog.getByLabel('Refresh every hour').isChecked(), false)
+  assert.equal(creditChecks, 0)
+  await dialog.getByLabel('Refresh every hour').check()
+  await click('Refresh now')
+  await page.getByText('$35.50', { exact: true }).waitFor()
+  await page.getByText(/Hourly sync · Next check/).waitFor()
+  await click('Refresh from X')
+  await click('Stop hourly')
+  await page.getByText(/Hourly sync off/).waitFor()
+  assert.equal(creditChecks, 1)
+  await click('Write')
   await click('Add video')
   await dialog.locator('input[type=file]').setInputFiles(clip)
   await dialog.locator('video').evaluate((v) => v.play())

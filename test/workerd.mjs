@@ -124,7 +124,15 @@ test('workerd checks owner, scoped drafts, encrypted settings and persistence ac
 })
 test('approved jobs survive a restart and alarms deliver once to an isolated X stub', async (t) => {
   const writes = []
+  let creditChecks = 0
   const { start, request, login } = fixture(t, async (req) => {
+    if (new URL(req.url).pathname === '/2/usage/credits') {
+      creditChecks++
+      assert.equal(req.method, 'GET')
+      return Response.json({
+        data: { total_balance: 7.75, prepaid_balance: 3.25, free_balance: 4.5, free_grants: [] },
+      })
+    }
     const path = new URL(req.url).pathname
     if (path === '/2/oauth2/token') return Response.json({ access_token: random(), expires_in: 7200 })
     if (path === '/2/users/me')
@@ -170,6 +178,16 @@ test('approved jobs survive a restart and alarms deliver once to an isolated X s
   assert.equal(refreshed.balance.paid, 7000)
   assert.equal(refreshed.spent, 0)
   assert.equal((await request('/api/usage')).rows.length, 2)
+  const refresh = { action: 'refresh', accountId: 1, revision: refreshed.revision, hourly: false }
+  await request('/api/usage', refresh, 422)
+  assert.equal(creditChecks, 0)
+  const synced = await request('/api/usage', { ...refresh, confirm: true })
+  assert.equal(synced.balance.total, 7750)
+  assert.equal(synced.sync.nextAt, null)
+  await start()
+  assert.equal((await request('/api/state')).usage.balance.source, 'x')
+  await request('/api/usage', { ...refresh, confirm: true, revision: synced.revision }, 429)
+  assert.equal(creditChecks, 1)
   assert.equal(writes.length, 1)
 })
 

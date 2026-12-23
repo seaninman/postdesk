@@ -116,3 +116,96 @@ test('usage requires an owner and rejects agent and cross-origin writes', async 
     403,
   )
 })
+
+test('credit requests use one existing grant and reject malformed or inconsistent balances', async () => {
+  const token = random()
+  const data = {
+    prepaid_balance: -0.005,
+    free_balance: 4.02,
+    total_balance: 4.015,
+    free_grants: [
+      { amount: 1, expires_at: '2030-04-01T00:00:00Z' },
+      { amount: 3.02, expires_at: '2030-01-01T00:00:00Z' },
+    ],
+  }
+  const p = createProviders({
+    fetchImpl: async (url, init) => {
+      assert.equal(url, 'https://api.x.com/2/usage/credits')
+      assert.equal(init.headers.Authorization, 'Bearer ' + token)
+      assert.equal(init.redirect, 'error')
+      assert.equal(init.method, 'GET')
+      return Response.json({ data })
+    },
+  })
+  assert.deepEqual(await p.credits({ accessToken: token }), {
+    paid: -5,
+    free: 4020,
+    total: 4015,
+    expires: '2030-01-01T00:00:00.000Z',
+  })
+  for (const bad of [null, '4.015', -12, 8.05]) {
+    data.total_balance = bad
+    await assert.rejects(p.credits({ accessToken: token }), /invalid balance/)
+  }
+})
+test('hourly sync is opt-in, durable, preserves the ledger and pauses after a failure', async (t) => {
+  const { store, meter } = setup(t)
+  const accountId = store.connect(
+    'x',
+    { id: '42', name: 'Writer', handle: '@test' },
+    { accessToken: random(), expiresAt: Date.now() + 10000000 },
+  )
+  let reads = 0
+  const providers = createProviders({
+    fetchImpl: async () => {
+      reads++
+      if (reads === 3) return new Response('private provider details', { status: 403 })
+      return Response.json({ data: { prepaid_balance: 12, free_balance: 1, total_balance: 13 } })
+    },
+  })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  await meter.refresh(providers)
+  const body = { accountId, revision: 0, confirm: true, hourly: true }
+  await assert.rejects(meter.refresh(providers, { ...body, accountId: 500 }))
+  assert.equal(reads, 0)
+  const one = await meter.refresh(providers, body)
+  assert.equal(one.sync.nextAt, Date.now() + 3600000)
+  meter.record('42', 'post')
+  const again = usageMeter(store)
+  t.mock.timers.tick(3599999)
+  await again.refresh(providers)
+  assert.equal(reads, 1)
+  t.mock.timers.tick(1)
+  await Promise.all([again.refresh(providers), again.refresh(providers)])
+  assert.equal(reads, 2)
+  assert.equal(again.summary().spent, 0)
+  assert.equal(again.history().rows[0].cost, 15)
+  t.mock.timers.tick(3600000)
+  await again.refresh(providers)
+  assert.equal(again.due(), null)
+  assert.equal(again.summary().balance.total, 13000)
+  assert.match(again.summary().sync.error, /403/)
+  assert(!JSON.stringify(again.summary()).includes('private provider details'))
+  t.mock.timers.tick(3600000)
+  await again.refresh(providers)
+  assert.equal(reads, 3)
+})
+test('a publication racing a balance check cannot lose its cost or trigger retries', async (t) => {
+  const { store, meter } = setup(t)
+  const accountId = store.connect(
+    'x',
+    { id: '123', name: 'Writer', handle: '@fixture' },
+    { accessToken: random(), expiresAt: Date.now() + 3600000 },
+  )
+  const provider = {
+    credits: async () => {
+      meter.record('123', 'post')
+      return { total: 2000, paid: 1000, free: 1000 }
+    },
+  }
+  const result = await meter.refresh(provider, { accountId, revision: 0, confirm: true, hourly: true })
+  assert.equal(result.balance, null)
+  assert.equal(result.spent, 15)
+  assert.equal(result.sync.nextAt, null)
+  assert.match(result.sync.error, /Activity changed/)
+})

@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from 'react'
 import { DateTime } from 'luxon'
-import { ArrowUpRight, Bell, Clock3, Gauge, Info, TriangleAlert, Wallet, X } from 'lucide-react'
+import {
+  ArrowUpRight,
+  Bell,
+  Clock3,
+  Gauge,
+  Info,
+  RefreshCw,
+  TriangleAlert,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { api, Avatar, fmt, Modal, icon } from './kit'
 import './usage.css'
 
@@ -15,12 +25,12 @@ const labels = {
   metadata: 'Media descriptions',
 }
 const colors = ['#3868f4', '#9383ee', '#19ae9f', '#e19a35', '#dd6684', '#6586aa', '#9a7356', '#738853']
-const money = (mills) => '$' + (mills / 1000).toFixed(mills % 10 ? 3 : 2)
+const money = (mills) => (mills < 0 ? '−$' : '$') + (Math.abs(mills) / 1000).toFixed(mills % 10 ? 3 : 2)
 const levels = ['Healthy', 'Low balance', 'Very low', 'Critical']
 function status(usage) {
   const b = usage.balance
   if (!b) return { level: 0, amount: 'Not set' }
-  const remaining = Math.max(0, b.paid + b.free - usage.spent)
+  const remaining = Math.max(0, (b.total ?? b.paid + b.free) - usage.spent)
   return {
     level: usage.thresholds.filter((t) => remaining <= t).length,
     remaining,
@@ -48,7 +58,7 @@ export function UsageButton({ usage, current, navigate }) {
 export function UsageAlert({ usage, navigate, hidden }) {
   const { level, amount } = status(usage)
   const [dismissed, dismiss] = useState('')
-  const key = usage.balance?.at + ':' + level
+  const key = (usage.balance?.source === 'x' ? 'x' : usage.balance?.at) + ':' + level
   if (hidden || !level || dismissed === key) return null
   return (
     <div role="status" className={'usageFloat usageNotice level' + level}>
@@ -66,7 +76,90 @@ const consoleLink = (
   </a>
 )
 
-export function UsageSettings({ state, action, close, reload, notify }) {
+function SyncSettings({ state, close, reload, notify }) {
+  const [initial] = useState(state.usage)
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState('')
+  const accounts = state.accounts.filter((a) => a.platform === 'x' && a.method === 'api')
+  const scheduled = !!initial.sync?.nextAt
+  async function save(e) {
+    e.preventDefault()
+    if (busy) return
+    const form = new FormData(e.currentTarget)
+    const stop = e.nativeEvent.submitter?.value === 'stop'
+    setBusy(true)
+    try {
+      const result = await api('/api/usage', {
+        revision: initial.revision,
+        ...(stop
+          ? { action: 'stop' }
+          : {
+              action: 'refresh',
+              confirm: true,
+              accountId: Number(form.get('account')),
+              hourly: form.has('hourly'),
+            }),
+      })
+      await reload()
+      close()
+      notify(stop ? 'Hourly checks stopped' : result.sync?.error || 'X credit balance updated')
+    } catch (err) {
+      if (err.status === 409) {
+        close()
+        notify(err.message)
+        await reload().catch((e) => notify(e.message))
+        return
+      }
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Sync X credits" close={() => !busy && close()}>
+      <form className="usageForm" onSubmit={save}>
+        <p>
+          Check the shared developer balance once using a connected profile. X may charge for checks.
+          Nothing will be posted or purchased.
+        </p>
+        <label>
+          X profile
+          <select name="account" defaultValue={initial.sync?.accountId ?? accounts[0]?.id}>
+            {accounts.map((a) => (
+              <option value={a.id} key={a.id}>
+                {a.handle}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="check usageHourly">
+          <input type="checkbox" name="hourly" defaultChecked={scheduled} /> Refresh every hour
+        </label>
+        <p>
+          Hourly sync runs in the background, up to 24 scheduled checks a day. If a check fails, sync
+          pauses until you refresh.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <div className="usageActions">
+          {scheduled && (
+            <button type="submit" value="stop" className="btn secondary" disabled={busy}>
+              Stop hourly
+            </button>
+          )}
+          <button type="button" className="btn secondary" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy} value="refresh">
+            {busy ? 'Saving…' : 'Refresh now'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+export function UsageSettings(props) {
+  return props.action === 'sync' ? <SyncSettings {...props} /> : <ManualSettings {...props} />
+}
+function ManualSettings({ state, action, close, reload, notify }) {
   const [initial] = useState(state.usage)
   const [error, setError] = useState(''),
     [busy, saving] = useState(false)
@@ -105,7 +198,8 @@ export function UsageSettings({ state, action, close, reload, notify }) {
         {balance ? (
           <p>
             Enter current USD amounts from the {consoleLink}. Enter 0 for any empty balance. This restarts
-            the estimate and keeps your history.
+            the estimate and keeps your history.{' '}
+            {initial.sync?.nextAt && 'Saving a manual balance stops hourly sync.'}
           </p>
         ) : (
           <p>
@@ -233,6 +327,8 @@ export function Usage({ state, button, warn, open }) {
   const b = usage.balance
   const { level, amount, remaining } = status(usage)
   const accounts = state.accounts.filter((a) => a.platform === 'x' && a.method !== 'browser')
+  const canSync = state.live && accounts.length > 0
+  const fromX = b?.source === 'x'
   const day = DateTime.fromISO(history?.today || today, { zone })
   const days = Array.from({ length: period }, (_, i) => day.minus({ days: period - 1 - i }).toISODate())
   const rows = history?.rows || []
@@ -261,8 +357,17 @@ export function Usage({ state, button, warn, open }) {
           <Bell size={15} />
           Alerts
         </button>
-        <button className="btn primary" onClick={() => open('usage', 'balance')}>
-          {b ? 'Update balance' : 'Set balance'}
+        <button className="btn primary" onClick={() => open('usage', canSync ? 'sync' : 'balance')}>
+          {canSync ? (
+            <>
+              <RefreshCw size={15} />
+              Refresh from X
+            </>
+          ) : b ? (
+            'Update balance'
+          ) : (
+            'Set balance'
+          )}
         </button>
       </div>
       <div className="usageScroll">
@@ -272,8 +377,31 @@ export function Usage({ state, button, warn, open }) {
             {state.live
               ? 'Shared across ' + accounts.length + ' X API account' + (accounts.length === 1 ? '' : 's')
               : 'Demo workspace · Simulations use no credits'}{' '}
-            · {b ? 'Balance entered ' + fmt(b.at, zone) : 'Enter a balance to enable alerts'}
+            ·{' '}
+            {b
+              ? (fromX ? 'Last synced ' : 'Balance entered ') + fmt(b.at, zone)
+              : canSync
+                ? 'Refresh from X to enable alerts'
+                : 'Enter a balance to enable alerts'}
           </p>
+          {canSync && (
+            <div className="usageSync">
+              <span>
+                {usage.sync?.nextAt
+                  ? 'Hourly sync · Next check ' +
+                    fmt(new Date(usage.sync.nextAt).toISOString(), zone, 'h:mm a')
+                  : 'Hourly sync off'}
+                {usage.sync?.accountId &&
+                  ' · ' + (accounts.find((a) => a.id === usage.sync.accountId)?.handle || 'Disconnected')}
+              </span>
+              <button onClick={() => open('usage', 'balance')}>Enter manually</button>
+            </div>
+          )}
+          {usage.sync?.error && (
+            <div role="alert" className="usageNotice">
+              {usage.sync.error} Hourly checks are off. {b && 'Showing your previous balance.'}
+            </div>
+          )}
           {level > 0 && (
             <div className={'usageNotice level' + level} role="status">
               <TriangleAlert size={18} />
@@ -291,7 +419,8 @@ export function Usage({ state, button, warn, open }) {
             <div>
               <div className="usageLabel">
                 <Gauge size={16} />
-                Estimated balance{b && <span className={'level' + level}>{levels[level]}</span>}
+                {fromX && !usage.spent ? 'X credit balance' : 'Estimated balance'}
+                {b && <span className={'level' + level}>{levels[level]}</span>}
               </div>
               <strong>{amount}</strong>
               {b && b.paid + b.free > 0 && (
@@ -301,7 +430,13 @@ export function Usage({ state, button, warn, open }) {
               )}
               {b ? (
                 <small>
-                  Last entered · {money(b.paid)} paid + {money(b.free)} free
+                  {fromX ? 'Last synced' : 'Last entered'} · {money(b.paid)} paid + {money(b.free)} free
+                  {b.expires && (
+                    <>
+                      <br />
+                      Next grant expiry · {fmt(b.expires, zone, 'MMM d, yyyy')}
+                    </>
+                  )}
                 </small>
               ) : (
                 <small>Use paid and free X credits</small>
@@ -346,7 +481,9 @@ export function Usage({ state, button, warn, open }) {
               <Daily days={days} groups={groups} />
             ) : (
               <p className="usageEmpty">
-                {history ? 'No estimated charges in this period.' : 'Loading usage…'}
+                {history
+                  ? 'No tracked charges in this period. Syncing credits does not import past transactions.'
+                  : 'Loading usage…'}
               </p>
             )}
           </div>
@@ -400,8 +537,8 @@ export function Usage({ state, button, warn, open }) {
             <div>
               Tracking started {fmt(usage.started, zone, 'MMM d, yyyy')} · {zone}. Each unit is a post,
               resource read, upload or media description. Estimates exclude upload fees, external activity
-              and credit changes at X. {b && money(usage.spent) + ' tracked since balance entry. '} Verify
-              with the {consoleLink}.
+              and credit changes between syncs.{' '}
+              {b && money(usage.spent) + ' tracked since balance entry. '} Verify with the {consoleLink}.
             </div>
           </div>
         </div>

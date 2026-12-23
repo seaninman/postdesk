@@ -150,7 +150,10 @@ export function createApp({
     }
   })
   app.cleanup()
-  const timer = setInterval(app.cleanup, 60000)
+  const timer = setInterval(() => {
+    app.cleanup()
+    app.syncBalance().catch(() => console.error('Could not check the X credit schedule.'))
+  }, 60000)
   timer.unref()
   server.on('close', () => clearInterval(timer))
   return { server, tick: app.tick, isPaused: app.isPaused }

@@ -35,6 +35,7 @@ function failure(action, uncertain, status) {
     action + (uncertain ? ' could not be confirmed' : ' failed') + suffix + '.' + guidance,
   )
   error.uncertain = uncertain
+  error.providerStatus = status
   return error
 }
 
@@ -497,5 +498,40 @@ export function createProviders({
     return { id, url: 'https://www.linkedin.com/feed/update/' + id + '/' }
   }
 
-  return { configured, authorize, exchange, refresh, publish, xUser, checkReply }
+  async function credits(tokens) {
+    const result = await request('Credit lookup', X + '/usage/credits', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+    const data = result?.data
+    const valid = (v) => Number.isFinite(v) && Math.abs(v) < 1e9
+    validate(
+      !result?.errors?.length &&
+        data &&
+        [data.total_balance, data.prepaid_balance, data.free_balance].every(valid) &&
+        data.total_balance >= 0 &&
+        data.free_balance >= 0 &&
+        Math.abs(Math.max(0, data.prepaid_balance + data.free_balance) - data.total_balance) < 0.001,
+      'X returned an invalid balance.',
+    )
+    const expiries = Array.isArray(data.free_grants)
+      ? data.free_grants
+          .filter(
+            (g) =>
+              g?.amount > 0 &&
+              typeof g.expires_at === 'string' &&
+              Number.isFinite(Date.parse(g.expires_at)),
+          )
+          .map((g) => new Date(g.expires_at).toISOString())
+          .sort()
+      : []
+    return {
+      paid: Math.round(data.prepaid_balance * 1000),
+      free: Math.round(data.free_balance * 1000),
+      total: Math.round(data.total_balance * 1000),
+      expires: expiries[0] ?? null,
+    }
+  }
+
+  return { configured, authorize, exchange, refresh, publish, xUser, checkReply, credits }
 }

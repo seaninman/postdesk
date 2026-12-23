@@ -69,6 +69,8 @@ export class Workspace extends DurableObject {
   // quarantines interrupted deliveries on cold start before another claim.
   async schedule() {
     const times = []
+    const nextBalance = this.app.nextBalance()
+    if (nextBalance) times.push(nextBalance)
     if (!this.app.isPaused()) {
       const due = this.store.get(
         "SELECT min(scheduledAt) AS time FROM drafts WHERE status='scheduled'",
@@ -117,6 +119,7 @@ export class Workspace extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 60000)
     this.app.cleanup()
     await this.app.tick()
+    await this.app.syncBalance()
     try {
       await this.store.collect()
     } catch {

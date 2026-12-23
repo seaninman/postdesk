@@ -81,11 +81,93 @@ export function usageMeter(store) {
       incomplete = true
     }
   }
+  const hour = 3600000
+  const due = () => summary().sync?.nextAt
+  let syncing = false
+  // Reserve the lookup before any external I/O. An interrupted alarm must
+  // never automatically repeat a potentially billable request.
+  async function refresh(providers, body, recheck) {
+    const current = summary()
+    const scheduled = body === undefined
+    const now = Date.now()
+    if (scheduled && (!current.sync?.nextAt || current.sync.nextAt > now || syncing)) return
+    check(store.live && typeof providers.credits === 'function', 'Connect an X API account first.')
+    if (!scheduled) {
+      check(body.confirm === true && typeof body.hourly === 'boolean', 'Confirm the X balance request.')
+      check(
+        body.revision === current.revision,
+        'Usage changed. Review the latest balance and try again.',
+        409,
+      )
+    }
+    check(
+      !syncing && !(current.sync?.lastAttempt > now - 60000),
+      'Wait a minute between balance checks.',
+      429,
+    )
+    const accountId = scheduled ? current.sync.accountId : body.accountId
+    check(Number.isSafeInteger(accountId), 'Select a connected X profile.')
+    const account = store.get(
+      "SELECT * FROM accounts WHERE id=? AND platform='x' AND method='api'",
+      accountId,
+    )
+    if (!scheduled) check(account, 'Select a connected X profile.')
+    const sync = {
+      accountId,
+      lastAttempt: now,
+      nextAt: null,
+      error: 'Balance check interrupted. Refresh to resume.',
+    }
+    save({ ...current, sync })
+    syncing = true
+    try {
+      check(account, 'Reconnect the X profile.')
+      const tokens = await store.tokensFor(account, providers)
+      recheck?.()
+      const credits = await providers.credits(tokens)
+      const latest = summary()
+      if (latest.revision !== current.revision + 1) {
+        // Never reset usage if a publication or manual edit raced the lookup.
+        if (latest.sync?.lastAttempt === now && latest.sync.error)
+          save({
+            ...latest,
+            sync: { ...sync, error: 'Activity changed during the check. Refresh again.' },
+          })
+        return summary()
+      }
+      const balance = { ...credits, source: 'x', at: new Date().toISOString() }
+      incomplete = false
+      save({
+        ...latest,
+        balance,
+        spent: 0,
+        incomplete: false,
+        sync: { ...sync, error: null, nextAt: scheduled || body.hourly ? Date.now() + hour : null },
+      })
+    } catch (err) {
+      const latest = summary()
+      if (latest.sync?.lastAttempt === now && latest.sync.error) {
+        const code = Number.isInteger(err.providerStatus) ? err.providerStatus : null
+        const error = code
+          ? 'X declined the balance check (HTTP ' + code + ').'
+          : 'Could not refresh X credits. Check the connection.'
+        save({ ...latest, sync: { ...sync, error } })
+      }
+    } finally {
+      syncing = false
+    }
+    return summary()
+  }
   function update(body) {
     const data = summary()
     check(data.revision === body.revision, 'Usage changed. Review the latest balance and try again.', 409)
     const valid = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 100000000
-    if (body.action === 'balance') {
+    if (body.action === 'stop') {
+      check(data.sync?.nextAt || syncing, 'Hourly refresh is already off.')
+      data.sync = { lastAttempt: data.sync.lastAttempt, accountId: data.sync.accountId, nextAt: null }
+    } else if (body.action === 'balance') {
+      if (data.sync)
+        data.sync = { lastAttempt: data.sync.lastAttempt, accountId: data.sync.accountId, nextAt: null }
       const { paid, free } = body
       check(valid(paid) && valid(free), 'Enter paid and free credits in USD.')
       data.balance = { paid, free, at: new Date().toISOString() }
@@ -119,5 +201,5 @@ export function usageMeter(store) {
     )
     return { rows, today: today.toISODate(), revision: summary().revision }
   }
-  return { record, summary, history, update }
+  return { record, summary, history, update, refresh, due }
 }

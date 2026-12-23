@@ -274,7 +274,15 @@ export function createRouter({
       }
       return redirect('/?connection=success')
     }
-    if (path === '/api/usage') return send(read ? usage.history() : usage.update(body))
+    if (path === '/api/usage') {
+      if (read) return send(usage.history())
+      if (body.action === 'refresh') {
+        const result = await usage.refresh(providers, body, recheck)
+        recheck()
+        return send(result)
+      }
+      return send(usage.update(body))
+    }
     if (path === '/api/state' && read)
       return send({
         live,
@@ -430,5 +438,12 @@ export function createRouter({
     for (const map of [flows, sessions, limits])
       for (const [key, value] of map) if ((value.until ?? value) < Date.now()) map.delete(key)
   }
-  return { route, tick, isPaused, cleanup }
+  return {
+    route,
+    tick,
+    isPaused,
+    cleanup,
+    nextBalance: usage.due,
+    syncBalance: () => usage.refresh(providers),
+  }
 }
