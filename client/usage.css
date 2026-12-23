@@ -1,0 +1,382 @@
+.usageIcon {
+  position: relative;
+}
+.usageIcon[aria-current] {
+  color: var(--blue);
+  background: #e7edff;
+}
+.usageIcon span {
+  position: absolute;
+  right: 1px;
+  top: 2px;
+  width: 8px;
+  height: 8px;
+  background: #e59313;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--side);
+}
+.usageIcon.level3 span {
+  background: #cb3548;
+}
+.usageForm,
+.usagePage {
+  font-variant-numeric: tabular-nums;
+}
+.usageScroll {
+  overflow: auto;
+}
+.usageBody {
+  max-width: 1180px;
+  margin: auto;
+  padding: 36px clamp(18px, 3vw, 48px);
+}
+.usageBody h1 {
+  font-size: 28px;
+  letter-spacing: -0.04em;
+}
+.usageBody h2 {
+  font-size: 16px;
+}
+.usageBody p,
+.usageForm p,
+.usageNote,
+.usageMetrics small,
+.usageKeys,
+.usageLabel {
+  font-size: 13px;
+  color: var(--soft);
+  line-height: 1.55;
+}
+.usageBody > p {
+  margin: 6px 0 22px;
+}
+.usageBody a,
+.usageForm a {
+  color: var(--blue);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: bottom;
+  gap: 3px;
+}
+.usageBody a:hover,
+.usageForm a:hover {
+  text-decoration: underline;
+}
+.usageMetrics {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr;
+  gap: 14px;
+}
+.usageMetrics > div,
+.usageCard {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 1px 2px #13295805;
+  min-width: 0;
+}
+.usageMetrics strong {
+  display: block;
+  margin: 13px 0;
+  font-size: clamp(22px, 2.2vw, 32px);
+  letter-spacing: -0.04em;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.usageLabel,
+.usageHead,
+.usageKeys,
+.usageKeys span,
+.usageActions,
+.usageNote,
+.usageNotice,
+.usageTable > div,
+.usageTable > div > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.usageLabel,
+.usageHead,
+.usageKeys,
+.usageNotice {
+  flex-wrap: wrap;
+}
+.usageLabel span {
+  margin-left: auto;
+  background: #e8f9f3;
+  color: #067557;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+.usageLabel span:not(.level0),
+.usageNotice {
+  background: #fff5e3;
+  color: #984c06;
+}
+.usageLabel span.level3,
+.usageNotice.level3 {
+  background: #ffedef;
+  color: #b32036;
+}
+.usageNotice {
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 18px;
+  font-size: 13px;
+}
+.usageNotice a,
+.usageNotice button {
+  color: inherit;
+}
+.usageFloat {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 8;
+  padding: 6px 10px;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  flex-wrap: nowrap;
+  box-shadow: 0 3px 16px #0b213321;
+}
+.usageFloat > svg {
+  flex: none;
+}
+.usageCard {
+  margin-top: 17px;
+}
+.usageHead {
+  justify-content: space-between;
+}
+.usageSwitch {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #f1f4f8;
+}
+.usageSwitch button {
+  padding: 6px 11px;
+  font-size: 12px;
+  color: var(--soft);
+  border-radius: 6px;
+  font-weight: 520;
+}
+.usageSwitch [aria-pressed='true'] {
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 1px 3px #25304e20;
+}
+.usageEmpty {
+  text-align: center;
+  padding: 40px 0;
+}
+.usageKeys {
+  gap: 6px 16px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.usageKeys i,
+.usageTable i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.usagePlot {
+  height: 161px;
+  display: flex;
+  gap: 2%;
+  margin: 36px 6px 28px;
+  border-bottom: 1px solid var(--line);
+  background: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px 25%);
+}
+.usageBar {
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  position: relative;
+  align-items: center;
+  min-width: 0;
+}
+.usageBar > div {
+  width: 100%;
+  max-width: 56px;
+}
+.usageBar small,
+.usageBar b {
+  position: absolute;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+}
+.usageBar small {
+  top: calc(100% + 10px);
+  color: var(--soft);
+}
+.usageBar b {
+  bottom: calc(100% + 6px);
+}
+.usageBar:nth-child(n + 8) b,
+.usageBar:has(~ :nth-child(8)) b {
+  display: none;
+}
+.usageBar:hover b {
+  display: block;
+  color: var(--blue);
+  z-index: 1;
+  background: white;
+}
+.usageTable {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.usageTable > div {
+  display: grid;
+  grid-template-columns: 1.4fr 1.5fr 0.5fr 0.7fr;
+  padding: 12px 0;
+  gap: 16px;
+}
+.usageTable > div + div {
+  border-top: 1px solid #edf0f5;
+}
+.usageTable > div:first-child,
+.usageTable > div > span:nth-child(2) {
+  font-size: 12px;
+  color: var(--soft);
+}
+.usageTable > div:last-child {
+  padding-bottom: 0;
+}
+.usageTable > div > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.usageTable > div > span:nth-child(n + 3) {
+  justify-content: end;
+}
+.usageTable em {
+  flex: 1;
+  background: #edf0f5;
+  border-radius: 8px;
+}
+.usageTable b {
+  display: block;
+  height: 6px;
+  border-radius: 8px;
+}
+.usageNote {
+  margin-top: 20px;
+  align-items: start;
+  font-size: 12px;
+}
+.usageNote svg {
+  flex: none;
+  margin-top: 1px;
+}
+.usageActions {
+  margin-top: 22px;
+  justify-content: flex-end;
+}
+.usageForm p[role='alert'],
+.usagePage p[role='alert'] {
+  color: #b32036;
+  margin-top: 10px;
+}
+@media (max-width: 1100px) {
+  .usageMetrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .usageMetrics > div:first-child {
+    grid-column: 1/-1;
+  }
+  .usageMetrics > div,
+  .usageCard {
+    padding: 15px;
+  }
+  .usageBody {
+    padding: 24px 16px;
+  }
+  .usageTable > div {
+    grid-template-columns: 1.4fr 0.45fr 0.8fr;
+    gap: 8px;
+  }
+  .usageTable > div > span:nth-child(2) {
+    display: none;
+  }
+}
+@media (max-width: 620px) {
+  .usageMetrics {
+    gap: 9px;
+  }
+  .usageBody {
+    padding: 18px 12px;
+  }
+  .usageBody h1 {
+    font-size: 23px;
+  }
+  .usageMetrics small,
+  .usageLabel,
+  .usageTable {
+    font-size: 12px;
+  }
+  .usageLabel svg,
+  .usageBar b,
+  .usageTable .avatar {
+    display: none;
+  }
+  .usageSwitch button {
+    padding: 6px 7px;
+  }
+  .usageBody h2 {
+    font-size: 14px;
+  }
+  .usageTable > div {
+    grid-template-columns: 1fr 36px 69px;
+  }
+  .usagePage .toolbar {
+    padding: 0 9px;
+    gap: 5px;
+  }
+  .usagePage .toolbar .btn {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .usageBar:hover b {
+    right: 0;
+  }
+  .usageBar:nth-child(-n + 4):hover b {
+    left: 0;
+    right: auto;
+  }
+}
+
+.usageCreditBar {
+  height: 6px;
+  border-radius: 5px;
+  background: #edf0f5;
+  margin: 0 0 7px;
+}
+.usageCreditBar div {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--blue);
+}
+.usageMetrics > div:has(.level1, .level2) .usageCreditBar div {
+  background: #e59313;
+}
+.usageMetrics > div:has(.level3) .usageCreditBar div {
+  background: #cb3548;
+}
+@media (max-width: 365px) {
+  .usagePage .toolbar .btn svg {
+    display: none;
+  }
+  .usagePage .toolbar h2 {
+    font-size: 14px;
+  }
+}

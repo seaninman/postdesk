@@ -2,6 +2,7 @@ import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
 import { routeAgent } from './agents.mjs'
+import { usageMeter } from './usage.mjs'
 import { workspaceProviders } from './workspace.mjs'
 
 export const securityHeaders = {
@@ -33,7 +34,8 @@ export function createRouter({
   const checking = new Set()
   store.checksEnabled = store.live && env?.X_REPLY_CHECKS === 'true'
   const secure = new URL(origin).protocol === 'https:'
-  const { providers, saveX } = workspaceProviders(store, env, customProviders)
+  const usage = usageMeter(store)
+  const { providers, saveX } = workspaceProviders(store, env, customProviders, usage.record)
   const deliveryLocked = pauseOverride !== undefined
   let paused =
     pauseOverride ??
@@ -272,6 +274,7 @@ export function createRouter({
       }
       return redirect('/?connection=success')
     }
+    if (path === '/api/usage') return send(read ? usage.history() : usage.update(body))
     if (path === '/api/state' && read)
       return send({
         live,
@@ -279,6 +282,7 @@ export function createRouter({
         deliveryLocked,
         mediaEnabled: store.mediaEnabled ?? true,
         canSetX: !!saveX,
+        usage: usage.summary(),
         accounts: store.accounts(),
         removedBrowsers: store.accounts(true),
         agents: store.agents(),

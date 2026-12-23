@@ -3,10 +3,10 @@ import { createProviders } from './providers.mjs'
 
 // Operator-supplied settings take precedence. Never merge half of a client
 // credential pair with a credential stored for another app.
-export function workspaceProviders(store, source, customProviders) {
+export function workspaceProviders(store, source, customProviders, recordUsage) {
   if (customProviders) return { providers: customProviders }
   const env = { ...source }
-  const providers = createProviders({ env, avatar: store.avatar })
+  const providers = createProviders({ env, avatar: store.avatar, recordUsage })
   if (!store.live || env.X_CLIENT_ID || env.X_CLIENT_SECRET) return { providers }
   const context = 'postdesk:x-oauth-app'
   const saved = store.get("SELECT value FROM config WHERE name='x-app'")

@@ -1,4 +1,5 @@
 import { checkedReply } from './reply-preview.mjs'
+import { publicationType } from './usage.mjs'
 import { xPhoto } from './photos.mjs'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -93,6 +94,7 @@ function checkMedia(images, x) {
 export function createProviders({
   env = process.env,
   fetchImpl = globalThis.fetch,
+  recordUsage = () => {},
   wait = delay,
   avatar,
 } = {}) {
@@ -205,12 +207,16 @@ export function createProviders({
     const data = await request('Reply check', X + '/tweets/' + id + '?' + params, {
       headers: { Authorization: 'Bearer ' + tokens.accessToken },
     })
+    if (data?.data?.id) recordUsage(remote, 'read', data.data.id)
+    for (const post of data?.includes?.tweets ?? []) if (post?.id) recordUsage(remote, 'read', post.id)
+    for (const user of data?.includes?.users ?? []) if (user?.id) recordUsage(remote, 'user', user.id)
     return checkedReply(data, id, remote)
   }
   async function xUser(tokens) {
     const profile = await request('Account lookup', X + '/users/me?user.fields=profile_image_url', {
       headers: { Authorization: 'Bearer ' + tokens.accessToken },
     })
+    if (profile?.data?.id) recordUsage(profile.data.id, 'user', profile.data.id)
     return profile?.data
   }
 
@@ -284,7 +290,7 @@ export function createProviders({
     }
   }
 
-  async function uploadXVideo(video, headers) {
+  async function uploadXVideo(video, headers, remote) {
     const length = video.bytes instanceof Uint8Array ? video.bytes.length : video.size
     const url = X + '/media/upload'
     const init = await request('X video initialization', url + '/initialize', {
@@ -334,10 +340,11 @@ export function createProviders({
       method: 'POST',
       headers,
     })
+    recordUsage(remote, 'upload')
     return waitForXMedia(id, result, headers)
   }
 
-  async function uploadXImage(image, headers) {
+  async function uploadXImage(image, headers, remote) {
     const body = new FormData()
     body.set('media_category', 'tweet_image')
     body.set(
@@ -348,6 +355,7 @@ export function createProviders({
     const result = await request('X image upload', X + '/media/upload', { method: 'POST', headers, body })
     const id = result?.data?.id
     validate(typeof id === 'string' && MEDIA_ID.test(id), 'Invalid X image upload ID.')
+    recordUsage(remote, 'upload')
     await waitForXMedia(id, result, headers)
     if (image.alt) {
       const meta = await request('X image description', X + '/media/metadata', {
@@ -355,6 +363,7 @@ export function createProviders({
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, metadata: { alt_text: { text: image.alt } } }),
       })
+      recordUsage(remote, 'metadata')
       validate(meta?.data?.id === id && !meta.errors?.length, 'X did not confirm the image description.')
     }
     return id
@@ -423,6 +432,7 @@ export function createProviders({
     const headers = { ...auth, 'Content-Type': 'application/json' }
     if (x) {
       validate(!(replyTo && quoteId), 'Choose either a reply or a quote.')
+      const activity = publicationType(text, replyTo)
       const body = text ? { text } : {}
       if (replyTo) {
         validate(typeof replyTo === 'string' && X_ID.test(replyTo), 'Invalid X reply target.')
@@ -439,7 +449,7 @@ export function createProviders({
         const media_ids = []
         for (const item of images) {
           const upload = item.mime === 'video/mp4' ? uploadXVideo : uploadXImage
-          media_ids.push(await upload(item, auth))
+          media_ids.push(await upload(item, auth, identity.id))
         }
         body.media = { media_ids }
       }
@@ -451,6 +461,7 @@ export function createProviders({
       )
       const id = result?.data?.id
       if (typeof id !== 'string' || !X_ID.test(id)) throw failure('X publication', true)
+      recordUsage(identity.id, activity)
       return { id, url: 'https://x.com/i/status/' + id }
     }
 

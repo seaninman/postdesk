@@ -158,6 +158,19 @@ test('approved jobs survive a restart and alarms deliver once to an isolated X s
   assert.equal(posted.receipts[0].id, '98765')
   assert.equal(writes.length, 1)
   assert.equal(writes[0].text, 'Cloud test')
+  const usage = (await request('/api/state')).usage
+  assert.equal(usage.spent, 25)
+  assert.equal(usage.balance, null)
+  const { rows } = await request('/api/usage')
+  assert.equal(rows.find((r) => r.activity === 'post').cost, 15)
+  assert.equal(rows.find((r) => r.activity === 'user').account, 1)
+  await request('/api/usage', { action: 'balance', revision: usage.revision, paid: 7000, free: 300 })
+  await start()
+  const refreshed = (await request('/api/state')).usage
+  assert.equal(refreshed.balance.paid, 7000)
+  assert.equal(refreshed.spent, 0)
+  assert.equal((await request('/api/usage')).rows.length, 2)
+  assert.equal(writes.length, 1)
 })
 
 test('offline migration commits metadata and private R2 bytes, then disables import', async (t) => {
@@ -295,5 +308,8 @@ test('paid check survives eviction and only explicit owner approval sends an eli
   for (let i = 0; i < 60 && !writes.length; i++) await new Promise((resolve) => setTimeout(resolve, 100))
   assert.equal(writes.length, 1)
   assert.equal(writes[0].text, 'Answer')
+  const { rows } = await request('/api/usage')
+  assert.equal(rows.find((r) => r.activity === 'read').units, 1)
+  assert.equal(rows.find((r) => r.activity === 'reply').cost, 15)
   assert.deepEqual(writes[0].reply, { in_reply_to_tweet_id: '1234' })
 })

@@ -8,6 +8,7 @@ import { Sidebar } from './Sidebar'
 import { Editor } from './Editor'
 import { Handoff } from './Handoff'
 import { Dialogs } from './Dialogs'
+import { Usage, UsageAlert, UsageSettings } from './Usage'
 import { Organization } from './Organization'
 
 const narrow = () => innerWidth <= 780
@@ -364,7 +365,10 @@ function App() {
           <Sidebar {...side} />
         </>
       )}
-      {view !== 'Write' ? (
+      <UsageAlert usage={state.usage} navigate={navigate} hidden={view === 'Usage' || !!modal} />
+      {view === 'Usage' ? (
+        <Usage {...{ state, button, warn, open }} />
+      ) : view !== 'Write' ? (
         <Organization {...{ state, view, select, button, accountId, open, newDraft }} />
       ) : d ? (
         <Editor
@@ -419,7 +423,9 @@ function App() {
           </div>
         </section>
       )}
-      {modal?.kind === 'handoff' && d ? (
+      {modal?.kind === 'usage' ? (
+        <UsageSettings {...{ state, close, reload, notify }} action={modal.value} />
+      ) : modal?.kind === 'handoff' && d ? (
         <Handoff
           state={state}
           d={d}

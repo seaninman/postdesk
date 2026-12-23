@@ -18,6 +18,7 @@ import {
   ArrowLeft,
 } from 'lucide-react'
 import { acct, Avatar, icon, Mark, tabOf, timing, label, fmt } from './kit'
+import { UsageButton } from './Usage'
 import { DateTime } from 'luxon'
 
 export function Sidebar({
@@ -291,6 +292,7 @@ export function Sidebar({
         <span className={'dot ' + (state.live ? 'live' : '')} />
         {state.live ? (state.paused ? 'API paused' : 'API enabled') : 'Demo workspace'}
         <div className="grow" />
+        <UsageButton usage={state.usage} current={view === 'Usage'} navigate={navigate} />
         {icon(
           Trash2,
           'Trash',
