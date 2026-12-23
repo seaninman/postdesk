@@ -2,7 +2,7 @@
 
 Use this optional one-time transfer from a current, trusted live Postdesk backup into a **new, empty** deployment. The script sends workspace data to the chosen HTTPS origin. Use a private R2 bucket dedicated to that deployment. Migration writes storage and may incur Cloudflare charges. It does not contact X or LinkedIn.
 
-The import preserves profile and draft IDs, encrypted OAuth grants, the encrypted X app configuration if saved in Postdesk, profile photos, attachments, activity, published receipts and Trash timestamps. Expired Trash may be cleaned up when regular service resumes. Previous writer IDs are reserved and revoked. Owner passwords, sessions, agent credentials and retry keys stay behind. Reconcile any agent retries before issuing replacement keys.
+The import preserves profile and draft IDs, encrypted OAuth grants, the encrypted X and LinkedIn app configurations if saved in Postdesk, profile photos, attachments, activity, published receipts and Trash timestamps. Expired Trash may be cleaned up when regular service resumes. Previous writer IDs are reserved and revoked. Owner passwords, sessions, agent credentials and retry keys stay behind. Reconcile any agent retries before issuing replacement keys.
 
 ## Prepare the source
 

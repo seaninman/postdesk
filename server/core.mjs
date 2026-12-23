@@ -525,152 +525,228 @@ export class WorkspaceStore {
       return this.event(this.draft(id), 'prepared for manual posting')
     })
   }
-  change(id, version, action, at, autoAgent) {
-    const apply = () => {
-      const from = {
-        approve: ['draft', 'failed'],
-        cancel: ['scheduled'],
-        reschedule: ['scheduled'],
-        archive: ['draft'],
-        trash: ['draft', 'archived'],
-        restore: ['archived', 'trashed'],
-        edit: ['failed'],
-        resume: ['manual', 'opened'],
-        opened: ['manual'],
-        confirm: ['manual'],
+  // A single transaction covers both halves of a swap, including validations and
+  // audit events. An undo receipt carries only times, statuses and post-change
+  // versions. It cannot approve a different revision or cross an owner session.
+  calendar(body, session, paused) {
+    return this.tx(() => {
+      const context = 'calendar:undo:' + session
+      const future = (time) => typeof time === 'string' && Date.parse(time) > Date.now()
+      const get = (id, version) => {
+        check(Number.isSafeInteger(id) && id > 0, 'Select a calendar post.')
+        const d = this.current(id, version, ['draft', 'scheduled'])
+        check(!d.postedAt && !d.receipts.length, 'Partially delivered posts cannot move.', 409)
+        return d
       }
-      check(Object.hasOwn(from, action), 'Unknown action')
-      const d = this.current(id, version, from[action])
-      if (d.status === 'trashed')
-        check(Date.parse(d.purgeAt) > Date.now(), 'The 30-day restore window has ended.', 409)
-      if (action === 'trash' || d.status === 'trashed')
-        check(
-          !d.receipts.length && !d.postedAt && !d.scheduledAt,
-          'Only unpublished drafts can go in Trash.',
-          409,
-        )
-      let status = 'draft',
-        scheduled = null
-      // Opening X is a filing decision, never a delivery receipt.
-      if (action === 'opened') {
-        check(
-          this.live &&
-            d.targets.length === 1 &&
-            d.targets[0].replyTo &&
-            this.account(d.targets[0].accountId).platform === 'x' &&
-            !d.receipts.length &&
-            !d.postedAt,
-          'Only a pending X reply can move to Posted without a link.',
-        )
-        status = 'opened'
-      }
-      if (action === 'confirm') {
-        const account = this.account(d.targets[0].accountId)
-        const permalink =
-          typeof at === 'string' &&
-          at
-            .trim()
-            .match(
-              /^https:\/\/(?:www\.)?x\.com\/([A-Za-z0-9_]{1,15})\/status\/([1-9]\d{0,19})\/?(?:[?#][^\s]*)?$/i,
-            )
-        check(
-          permalink && '@' + permalink[1].toLowerCase() === account.handle.toLowerCase(),
-          'Paste the X post URL for ' + account.handle + '.',
-        )
-        const postId = permalink[2]
-        check(postId !== d.targets[0].replyTo, 'Paste the link to your new reply, not the original post.')
-        check(
-          !this.get(
-            "SELECT 1 FROM drafts, json_each(drafts.receipts) AS r WHERE json_extract(r.value,'$.id')=? LIMIT 1",
-            postId,
-          ),
-          'This post is already recorded.',
-          409,
-        )
-        // This is an owner's attestation, not a provider-verified receipt.
-        const timestamp = now()
-        const receipt = {
-          method: 'browser',
-          accountId: account.id,
-          index: 0,
-          id: postId,
-          url: 'https://x.com/' + permalink[1] + '/status/' + postId,
-          at: timestamp,
-        }
-        this.run(
-          "UPDATE drafts SET status='posted',postedAt=?,updatedAt=?,receipts=?,version=version+1 WHERE id=?",
-          timestamp,
-          timestamp,
-          JSON.stringify([receipt]),
-          id,
-        )
-        return this.event(this.draft(id), 'manually confirmed on X')
-      }
-      if (action === 'approve' || action === 'reschedule') {
-        if (action === 'reschedule') {
-          check(
-            !d.receipts.length && Date.parse(d.scheduledAt) > Date.now(),
-            'Only upcoming, undelivered posts can be moved.',
-            409,
+      const timeOf = (d) => (d.status === 'scheduled' ? d.scheduledAt : d.planAt)
+      const set = (d, status, at, undo = false) => {
+        if (status === 'scheduled') {
+          check(!paused, 'Publishing paused by the operator', 409)
+          check(future(at), 'Choose a future publishing time.', 409)
+          return this.#transition(
+            d.id,
+            d.version,
+            d.status === 'scheduled' ? 'reschedule' : 'approve',
+            at,
           )
-          check(at !== 'now', 'Choose a future time')
         }
-        check(
-          !this.live || this.replies || at === 'now' || !d.targets.some((t) => t.replyTo),
-          'Checked replies require immediate approval.',
-        )
-        this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
-        check(
-          at === 'now' ||
-            (typeof at === 'string' &&
-              Date.parse(at) > Date.now() &&
-              z.iso.datetime({ offset: true }).safeParse(at).success),
-          'Choose a future time',
-        )
-        scheduled = at === 'now' ? now() : new Date(at).toISOString()
-        status = 'scheduled'
-        const x = d.targets.find((t) => this.account(t.accountId).platform === 'x')
-        if (x && this.live) {
-          const texts = new Set(x.posts.map((p) => clean(p.text)).filter(Boolean))
-          for (const other of this.drafts()) {
-            if (
-              other.id === id ||
-              ['draft', 'archived', 'trashed'].includes(other.status) ||
-              (other.status === 'failed' && !other.receipts.length)
-            )
-              continue
-            for (const t of other.targets)
-              if (
-                this.get('SELECT platform FROM accounts WHERE id=?', t.accountId)?.platform === 'x' &&
-                t.posts.some((p) => texts.has(clean(p.text)))
-              )
-                check(false, 'Duplicate X content. Write a distinct post for this account.', 409)
-          }
+        if (d.status === 'scheduled') return this.#transition(d.id, d.version, 'cancel')
+        check(undo || at === null || future(at), 'Choose a future time.')
+        const { title, tags, targets } = d
+        return this.update(d.id, { title, tags, targets, planAt: at }, d.version)
+      }
+      const remember = (changes) => ({
+        undo: seal(this.key, { expires: Date.now() + 60000, changes }, context).toString('base64url'),
+      })
+      if (body.action === 'undo') {
+        const expired = 'Undo is unavailable. Refresh the calendar.'
+        let receipt
+        try {
+          if (typeof body.undo === 'string' && body.undo.length <= 2048)
+            receipt = unseal(this.key, Buffer.from(body.undo, 'base64url'), context)
+        } catch {
+          /* Invalid or from another session. */
         }
-      } else if (action === 'archive') status = 'archived'
-      else if (action === 'trash') status = 'trashed'
-      else if (action === 'cancel' && d.receipts.length) status = 'failed'
-      else if (d.receipts.length)
-        check(false, 'Partially delivered posts cannot be edited. Retry only remaining posts.')
-      this.run(
-        'UPDATE drafts SET status=?,scheduledAt=?,updatedAt=?,version=version+1,error=NULL WHERE id=?',
-        status,
-        scheduled,
-        now(),
-        id,
+        check(receipt?.expires > Date.now(), expired, 409)
+        for (const { id, version, status, at } of receipt.changes) {
+          const d = get(id, version)
+          const restored = set(d, status, at, true)
+          this.event(restored, 'undid calendar change')
+        }
+        return { ok: true }
+      }
+      if (body.action === 'create') {
+        check(future(body.data?.planAt), 'Choose a future time.')
+        const { id, version } = this.create(body.data)
+        return remember([{ id, version, status: 'draft', at: null }])
+      }
+      check(['swap', 'move'].includes(body.action), 'Choose a calendar action.')
+      const first = get(body.id, body.version)
+      const move = (d, at) => {
+        const result = set(d, at === null ? 'draft' : d.status, at)
+        if (body.action === 'swap') this.event(result, 'swapped calendar times')
+        return { id: d.id, version: result.version, status: d.status, at: timeOf(d) }
+      }
+      if (body.action === 'move') return remember([move(first, body.at)])
+      check(body.id !== body.otherId, 'Choose two different posts.')
+      const second = get(body.otherId, body.otherVersion)
+      const a = timeOf(first),
+        b = timeOf(second)
+      check(
+        future(a) && future(b) && Date.parse(a) !== Date.parse(b),
+        'Choose two different future times.',
+        409,
       )
-      return this.event(
-        this.draft(id),
-        autoAgent
-          ? 'auto-publish queued'
-          : action === 'opened'
-            ? 'moved X reply to Posted (unverified)'
-            : action,
-        autoAgent?.name,
-      )
-    }
+      return remember([move(first, b), move(second, a)])
+    })
+  }
+  change(id, version, action, at, autoAgent) {
+    const apply = () => this.#transition(id, version, action, at, autoAgent)
     // Automatic approval already runs inside the creation and quota transaction.
     return autoAgent ? apply() : this.tx(apply)
+  }
+  #transition(id, version, action, at, autoAgent) {
+    const from = {
+      approve: ['draft', 'failed'],
+      cancel: ['scheduled'],
+      reschedule: ['scheduled'],
+      archive: ['draft'],
+      trash: ['draft', 'archived'],
+      restore: ['archived', 'trashed'],
+      edit: ['failed'],
+      resume: ['manual', 'opened'],
+      opened: ['manual'],
+      confirm: ['manual'],
+    }
+    check(Object.hasOwn(from, action), 'Unknown action')
+    const d = this.current(id, version, from[action])
+    if (d.status === 'trashed')
+      check(Date.parse(d.purgeAt) > Date.now(), 'The 30-day restore window has ended.', 409)
+    if (action === 'trash' || d.status === 'trashed')
+      check(
+        !d.receipts.length && !d.postedAt && !d.scheduledAt,
+        'Only unpublished drafts can go in Trash.',
+        409,
+      )
+    let status = 'draft',
+      scheduled = null
+    // Opening X is a filing decision, never a delivery receipt.
+    if (action === 'opened') {
+      check(
+        this.live &&
+          d.targets.length === 1 &&
+          d.targets[0].replyTo &&
+          this.account(d.targets[0].accountId).platform === 'x' &&
+          !d.receipts.length &&
+          !d.postedAt,
+        'Only a pending X reply can move to Posted without a link.',
+      )
+      status = 'opened'
+    }
+    if (action === 'confirm') {
+      const account = this.account(d.targets[0].accountId)
+      const permalink =
+        typeof at === 'string' &&
+        at
+          .trim()
+          .match(
+            /^https:\/\/(?:www\.)?x\.com\/([A-Za-z0-9_]{1,15})\/status\/([1-9]\d{0,19})\/?(?:[?#][^\s]*)?$/i,
+          )
+      check(
+        permalink && '@' + permalink[1].toLowerCase() === account.handle.toLowerCase(),
+        'Paste the X post URL for ' + account.handle + '.',
+      )
+      const postId = permalink[2]
+      check(postId !== d.targets[0].replyTo, 'Paste the link to your new reply, not the original post.')
+      check(
+        !this.get(
+          "SELECT 1 FROM drafts, json_each(drafts.receipts) AS r WHERE json_extract(r.value,'$.id')=? LIMIT 1",
+          postId,
+        ),
+        'This post is already recorded.',
+        409,
+      )
+      // This is an owner's attestation, not a provider-verified receipt.
+      const timestamp = now()
+      const receipt = {
+        method: 'browser',
+        accountId: account.id,
+        index: 0,
+        id: postId,
+        url: 'https://x.com/' + permalink[1] + '/status/' + postId,
+        at: timestamp,
+      }
+      this.run(
+        "UPDATE drafts SET status='posted',postedAt=?,updatedAt=?,receipts=?,version=version+1 WHERE id=?",
+        timestamp,
+        timestamp,
+        JSON.stringify([receipt]),
+        id,
+      )
+      return this.event(this.draft(id), 'manually confirmed on X')
+    }
+    if (action === 'approve' || action === 'reschedule') {
+      if (action === 'reschedule') {
+        check(
+          !d.receipts.length && Date.parse(d.scheduledAt) > Date.now(),
+          'Only upcoming, undelivered posts can be moved.',
+          409,
+        )
+        check(at !== 'now', 'Choose a future time')
+      }
+      check(
+        !this.live || this.replies || at === 'now' || !d.targets.some((t) => t.replyTo),
+        'Checked replies require immediate approval.',
+      )
+      this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
+      check(
+        at === 'now' ||
+          (typeof at === 'string' &&
+            Date.parse(at) > Date.now() &&
+            z.iso.datetime({ offset: true }).safeParse(at).success),
+        'Choose a future time',
+      )
+      scheduled = at === 'now' ? now() : new Date(at).toISOString()
+      status = 'scheduled'
+      const x = d.targets.find((t) => this.account(t.accountId).platform === 'x')
+      if (x && this.live) {
+        const texts = new Set(x.posts.map((p) => clean(p.text)).filter(Boolean))
+        for (const other of this.drafts()) {
+          if (
+            other.id === id ||
+            ['draft', 'archived', 'trashed'].includes(other.status) ||
+            (other.status === 'failed' && !other.receipts.length)
+          )
+            continue
+          for (const t of other.targets)
+            if (
+              this.get('SELECT platform FROM accounts WHERE id=?', t.accountId)?.platform === 'x' &&
+              t.posts.some((p) => texts.has(clean(p.text)))
+            )
+              check(false, 'Duplicate X content. Write a distinct post for this account.', 409)
+        }
+      }
+    } else if (action === 'archive') status = 'archived'
+    else if (action === 'trash') status = 'trashed'
+    else if (action === 'cancel' && d.receipts.length) status = 'failed'
+    else if (d.receipts.length)
+      check(false, 'Partially delivered posts cannot be edited. Retry only remaining posts.')
+    this.run(
+      'UPDATE drafts SET status=?,scheduledAt=?,updatedAt=?,version=version+1,error=NULL WHERE id=?',
+      status,
+      scheduled,
+      now(),
+      id,
+    )
+    return this.event(
+      this.draft(id),
+      autoAgent
+        ? 'auto-publish queued'
+        : action === 'opened'
+          ? 'moved X reply to Posted (unverified)'
+          : action,
+      autoAgent?.name,
+    )
   }
   purgeDraft(id, version) {
     return this.tx(() => {

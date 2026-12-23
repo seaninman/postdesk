@@ -31,6 +31,7 @@ const titles = {
   accounts: 'Accounts',
   connect: 'Add account',
   xapp: 'X API setup',
+  linkedinApp: 'LinkedIn setup',
   delivery: 'API delivery',
   agents: 'Agents',
   grant: 'New agent',
@@ -222,6 +223,7 @@ export function Dialogs({
   const [keyWarning, setKeyWarning] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const browserProfile = acct(state, value?.browserId)
+  const member = acct(state, value?.reconnectId)
   const method = platform === 'x' ? xMethod : 'api'
   const usesApi = state.live && method === 'api'
   const mixed = ids.length > 1 && ids.some((id) => acct(state, id)?.method === 'browser')
@@ -386,6 +388,15 @@ export function Dialogs({
                 () => (kind === 'choose' ? newDraft(value, a.id) : scope(a.id)),
                 accountId === a.id,
               )}
+              {state.live && kind === 'accounts' && a.platform === 'linkedin' && (
+                <button
+                  className="blue"
+                  onClick={() => open('connect', { platform: 'linkedin', reconnectId: a.id })}
+                  aria-label={'Reconnect LinkedIn for ' + a.name}
+                >
+                  Reconnect
+                </button>
+              )}
               {state.live && kind === 'accounts' && a.method === 'browser' && (
                 <button
                   className="removeBrowser"
@@ -504,6 +515,7 @@ export function Dialogs({
                 ...body,
                 platform,
                 method,
+                reconnectId: platform === 'linkedin' ? member?.id : undefined,
                 browserId: platform === 'x' && usesApi ? browserProfile?.id : undefined,
               })
               if (result.link) {
@@ -529,6 +541,8 @@ export function Dialogs({
               <button
                 type="button"
                 key={p}
+                aria-label={p === 'linkedin' ? 'LinkedIn' : 'X'}
+                aria-pressed={platform === p}
                 className={platform === p ? 'selected' : ''}
                 onClick={() => {
                   setKeyWarning(false)
@@ -557,7 +571,37 @@ export function Dialogs({
                   drafts and agent permissions stay unchanged.
                 </div>
               )}
-              {state.providers[platform].configured ? (
+              {platform === 'linkedin' ? (
+                <>
+                  {value?.issue === 'linkedin-setup' && (
+                    <div className="note warn" role="alert">
+                      LinkedIn could not complete sign-in. Check the two products, exact redirect URL and
+                      app credentials, then try again.
+                    </div>
+                  )}
+                  {value?.issue === 'linkedin-mismatch' && (
+                    <div className="note warn" role="alert">
+                      A different LinkedIn member signed in. No profile was added or changed. Reconnect
+                      from Accounts to try again.
+                    </div>
+                  )}
+                  <p>
+                    {member
+                      ? 'Sign in as ' + member.name + ' to renew this connection.'
+                      : state.providers.linkedin.configured
+                        ? 'Sign in with your personal LinkedIn profile. LinkedIn will request access to your profile and permission to share posts.'
+                        : 'Set up one LinkedIn developer app to connect personal profiles.'}{' '}
+                    Connecting does not publish anything or give agents access.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn secondary full"
+                    onClick={() => open('linkedinApp', { platform: 'linkedin', reconnectId: member?.id })}
+                  >
+                    {state.providers.linkedin.configured ? 'LinkedIn app settings' : 'Set up LinkedIn'}
+                  </button>
+                </>
+              ) : state.providers[platform].configured ? (
                 <p>
                   Verify the handle on the consent screen. Connecting an account can incur API lookup
                   charges.
@@ -575,7 +619,6 @@ export function Dialogs({
                   Edit X API credentials
                 </button>
               )}
-              {platform === 'linkedin' && <code>{state.providers[platform].callback}</code>}
             </>
           ) : (
             <>
@@ -596,7 +639,96 @@ export function Dialogs({
             className="btn primary full"
             disabled={busy || (usesApi && !state.providers[platform].configured)}
           >
-            {usesApi ? 'Continue to provider' : state.live ? 'Add X account' : 'Add demo profile'}
+            {usesApi
+              ? platform === 'linkedin'
+                ? 'Continue to LinkedIn'
+                : 'Continue to provider'
+              : state.live
+                ? 'Add X account'
+                : 'Add demo profile'}
+          </button>
+        </form>
+      )}
+      {kind === 'linkedinApp' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const input = new FormData(e.currentTarget)
+            run(async () => {
+              await api('/api/linkedin-app', {
+                clientId: input.get('id').trim(),
+                clientSecret: input.get('secret').trim(),
+              })
+              await reload()
+              open('connect', { platform: 'linkedin', reconnectId: value?.reconnectId })
+              notify('App saved. Continue to LinkedIn to authorize your profile.')
+            })
+          }}
+        >
+          <p>
+            Open your app in the{' '}
+            <a href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">
+              LinkedIn Developer Portal
+            </a>
+            . Under <strong>Products</strong>, request both{' '}
+            <strong>Sign In with LinkedIn using OpenID Connect</strong> and{' '}
+            <strong>Share on LinkedIn</strong>.
+          </p>
+          <p>
+            Under <strong>Auth</strong>, add this exact redirect URL and save it.
+          </p>
+          <code>{state.providers.linkedin.callback}</code>
+          <button
+            type="button"
+            className="blue"
+            onClick={() =>
+              run(async () => {
+                await navigator.clipboard.writeText(state.providers.linkedin.callback)
+                notify('Redirect URL copied')
+              })
+            }
+          >
+            Copy redirect URL
+          </button>
+          {state.canSetLinkedIn ? (
+            <>
+              <label>
+                Client ID
+                <input name="id" required maxLength={2048} autoComplete="off" spellCheck="false" />
+              </label>
+              <label>
+                Client secret
+                <input
+                  type="password"
+                  name="secret"
+                  required
+                  maxLength={2048}
+                  autoComplete="new-password"
+                />
+              </label>
+              <p>
+                Postdesk encrypts these app credentials in this workspace.{' '}
+                {state.providers.linkedin.configured
+                  ? 'Credentials are already saved. Enter both fields only to replace them.'
+                  : 'Save both values from Auth, then authorize your personal profile.'}
+              </p>
+              <button disabled={busy} className="btn primary full">
+                {state.providers.linkedin.configured ? 'Update LinkedIn app' : 'Save LinkedIn app'}
+              </button>
+            </>
+          ) : (
+            <p>
+              This server manages LinkedIn credentials. Ask the operator to check the LinkedIn
+              configuration.
+            </p>
+          )}
+          <button
+            className="btn secondary full"
+            type="button"
+            disabled={busy}
+            onClick={() => open('connect', { platform: 'linkedin', reconnectId: value?.reconnectId })}
+          >
+            Back to LinkedIn
           </button>
         </form>
       )}
@@ -1242,7 +1374,7 @@ export function Dialogs({
           </div>
           <p>Workspace time zone · {state.zone}</p>
           {(state.live
-            ? ['xapp', 'delivery', 'accounts', 'agents', 'slots']
+            ? ['xapp', 'linkedinApp', 'delivery', 'accounts', 'agents', 'slots']
             : ['accounts', 'agents', 'slots']
           ).map((k) => (
             <button key={k} className="accountrow" onClick={() => open(k)}>

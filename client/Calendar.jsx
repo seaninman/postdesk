@@ -9,11 +9,13 @@ import {
   Clock3,
   Sparkles,
   ListFilter,
+  Undo2,
+  X,
 } from 'lucide-react'
-import { acct, fmt, icon, label, Mark, Modal, timing } from './kit'
+import { acct, api, fmt, icon, label, Mark, Modal, timing } from './kit'
 import { localFormat, postingTimes, reservations } from '../server/calendar.mjs'
 import { useSuggestions } from './PostingTimes'
-import PlanDialog from './PlanDialog'
+import PlanDialog, { canSwap } from './PlanDialog'
 import './calendar.css'
 
 const modes = ['Week', 'Month', 'Flex']
@@ -62,6 +64,28 @@ export default function Calendar({ state, button, select, accountId, open, reloa
   const [filters, filter] = useState({})
   const [modal, show] = useState(null)
   const [entry, edit] = useState(null)
+  const [lastChange, remember] = useState(null)
+  const [undoing, setUndoing] = useState(false)
+  useEffect(() => {
+    if (!lastChange) return
+    const timer = setTimeout(() => remember(null), Math.max(0, lastChange.until - Date.now()))
+    return () => clearTimeout(timer)
+  }, [lastChange])
+  const undo = async () => {
+    if (!lastChange || undoing) return
+    setUndoing(true)
+    try {
+      await api('/api/calendar', { action: 'undo', undo: lastChange.undo })
+      remember(null)
+      notify('Calendar change undone')
+    } catch (err) {
+      if ([404, 409, 410, 422].includes(err.status)) remember(null)
+      notify('Could not undo. ' + err.message)
+    } finally {
+      await reload().catch(() => notify('Refresh to see the latest calendar.'))
+      setUndoing(false)
+    }
+  }
   const [size, setSize] = useState({ width: 1000, height: 740 })
   const scroll = useRef(null)
   const drag = useRef(null)
@@ -183,24 +207,29 @@ export default function Calendar({ state, button, select, accountId, open, reloa
       const local = dt.setZone(zone)
       if (local > end) break
       if (!occupied(dt))
-        entries
-          .get(local.toISODate())
-          ?.push({
-            dt: local,
-            best: recommended.some((s) => s.weekday === dt.weekday && s.time === dt.toFormat('HH:mm')),
-          })
+        entries.get(local.toISODate())?.push({
+          dt: local,
+          best: recommended.some((s) => s.weekday === dt.weekday && s.time === dt.toFormat('HH:mm')),
+        })
     }
   }
   for (const day of entries.values()) day.sort((a, b) => a.dt - b.dt)
-  const plan = (day, item = null, time = null) => {
+  const plan = (day, item = null, time = null, swap = null) => {
+    if (undoing) return
+    const openedAt = Date.now()
+    if (swap) {
+      if (swap.id === item.id) return
+      if (!canSwap(item, swap, openedAt))
+        return notify('Choose two upcoming planned or scheduled posts with different times.')
+    }
     if (!item && !focused.length) return open('connect')
     const suggested = time || (item ? fmt(timing(item), zone, 'HH:mm') : '12:00')
     let when = day.toISODate() + 'T' + suggested
     if (!item && !time && when <= now.toFormat(localFormat))
       when = now.plus({ minutes: 30 }).toFormat(localFormat)
-    edit({ item, when, accounts: focused, drafts: state.drafts })
+    edit({ item, when, accounts: focused, drafts: state.drafts, swap, openedAt })
   }
-  const drop = (day, time) => ({
+  const drop = (day, time, swap) => ({
     onDragOver: (e) => {
       if (drag.current) {
         e.preventDefault()
@@ -213,7 +242,7 @@ export default function Calendar({ state, button, select, accountId, open, reloa
       e.preventDefault()
       e.stopPropagation()
       e.currentTarget.classList.remove('dropping')
-      if (drag.current) plan(day, drag.current, time)
+      if (drag.current) plan(day, drag.current, time, swap)
       drag.current = null
     },
   })
@@ -241,6 +270,7 @@ export default function Calendar({ state, button, select, accountId, open, reloa
         className={'planCard ' + d.status}
         style={colors(selected.id)}
         draggable={move}
+        {...drop(dt, null, d)}
         onDragStart={(e) => {
           if (!move) return
           drag.current = d
@@ -418,7 +448,21 @@ export default function Calendar({ state, button, select, accountId, open, reloa
           </div>
         )}
       </div>
-      {entry && <PlanDialog {...{ entry, state, zone, close, notify, reload, select }} />}
+      {lastChange && (
+        <div className="planUndo" role="status">
+          <div className="grow">
+            <strong>{lastChange.message}</strong>
+            <small>{lastChange.detail}</small>
+          </div>
+          <button className="btn secondary" disabled={undoing} onClick={undo}>
+            <Undo2 size={15} />
+            Undo
+          </button>
+          {icon(X, 'Dismiss undo', () => remember(null), { disabled: undoing })}
+          <span key={lastChange.until} className="undoDuration" />
+        </div>
+      )}
+      {entry && <PlanDialog {...{ entry, state, zone, close, notify, reload, select, remember }} />}
       {modal && (
         <Modal title={modal} close={close}>
           {modal === 'Filters' ? (

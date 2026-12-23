@@ -433,3 +433,28 @@ test('Trash and permanent deletion require owner access and the reviewed version
   assert.deepEqual(await request(path, purge), { deleted: id })
   await request(path, purge, 404)
 })
+
+test('LinkedIn credentials stay encrypted and independent of operator-supplied X settings and partial overrides', async (t) => {
+  const open = workspace(t)
+  const password = random()
+  const pair = { clientId: random(), clientSecret: random() }
+  const env = { X_CLIENT_ID: random(), X_CLIENT_SECRET: random() }
+  const store = open()
+  const app = await http(t, store, { ownerPassword: password, env })
+  await app.request('/api/login', { password })
+  const initial = await app.request('/api/state')
+  assert.ok(!initial.canSetX && initial.canSetLinkedIn && !initial.providers.linkedin.configured)
+  await app.request('/api/linkedin-app', pair)
+  const saved = store.get("SELECT value FROM config WHERE name='linkedin-app'").value
+  for (const v of Object.values(pair)) assert.ok(!saved.includes(v))
+  const current = await app.request('/api/state')
+  assert.ok(current.providers.linkedin.configured && current.providers.x.configured)
+  store.db.close()
+  const again = open()
+  t.after(() => again.db.close())
+  const locked = await http(t, again, { ownerPassword: password, env: { LINKEDIN_CLIENT_ID: random() } })
+  await locked.request('/api/login', { password })
+  const state = await locked.request('/api/state')
+  assert.ok(!state.canSetLinkedIn && !state.providers.linkedin.configured && state.canSetX)
+  await locked.request('/api/linkedin-app', pair, 403)
+})

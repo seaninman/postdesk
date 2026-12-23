@@ -49,10 +49,28 @@ try {
   const errors = []
   const quotes = []
   const intents = []
+  const memberSecret = randomBytes(24).toString('base64url')
+  let linkedInConsent = false
   await context.route('**/*', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     if (url.origin === origin) return route.continue()
+    if (url.origin === 'https://www.linkedin.com' && url.pathname === '/oauth/v2/authorization') {
+      const callback = url.searchParams.get('redirect_uri')
+      linkedInConsent =
+        callback === origin + '/oauth/linkedin/callback' &&
+        !url.href.includes(memberSecret) &&
+        url.searchParams.get('scope') === 'openid profile w_member_social'
+      return route.fulfill({
+        status: 302,
+        headers: {
+          location:
+            origin +
+            '/oauth/linkedin/callback?error=unauthorized_scope_error&state=' +
+            url.searchParams.get('state'),
+        },
+      })
+    }
     if (
       url.origin === 'https://x.com' &&
       url.pathname === '/intent/tweet' &&
@@ -98,6 +116,24 @@ try {
   await page.getByLabel('Owner password').fill(password)
   await page.getByLabel('Confirm password').fill(password)
   await click('Create workspace')
+  await click('Add account')
+  await click('LinkedIn')
+  assert.equal(await button('Continue to LinkedIn').isDisabled(), true)
+  await click('Set up LinkedIn')
+  await dialog.getByText(origin + '/oauth/linkedin/callback').waitFor()
+  await dialog.getByLabel('Client ID').fill('fixture-member-app')
+  await dialog.getByLabel('Client secret').fill(memberSecret)
+  assert.equal(await dialog.getByLabel('Client secret').getAttribute('type'), 'password')
+  await click('Save LinkedIn app')
+  await click('Continue to LinkedIn')
+  await dialog.getByText(/LinkedIn could not complete sign-in/).waitFor()
+  assert.equal(linkedInConsent, true)
+  assert.ok(!JSON.stringify(await owner('state')).includes(memberSecret))
+  await click('LinkedIn app settings')
+  assert.equal(await dialog.getByLabel('Client secret').inputValue(), '')
+  await click('Close')
+  console.log('Passed LinkedIn setup, private credentials and recovery from denied scopes')
+
   await click('Add account')
   for (const [name, handle] of [
     ['North', '@north_test'],

@@ -37,9 +37,10 @@ export function createRouter({
   store.checksEnabled = store.live && env?.X_REPLY_CHECKS === 'true'
   const secure = new URL(origin).protocol === 'https:'
   const usage = usageMeter(store)
-  const { providers, saveX } = workspaceProviders(store, env, customProviders, usage.record)
+  const { providers, saveX, saveLinkedIn } = workspaceProviders(store, env, customProviders, usage.record)
   const analytics = analyticsMeter(store, providers, usage.record)
   const deliveryLocked = pauseOverride !== undefined
+  let linkedInRevision = 0
   let paused =
     pauseOverride ??
     (store.live && store.get("SELECT value FROM config WHERE name='delivery'")?.value !== 'enabled')
@@ -266,15 +267,30 @@ export function createRouter({
         'Connection expired. Start again.',
         403,
       )
-      if (!code) return redirect('/?connection=cancelled')
+      if (!code) {
+        if (
+          flow.platform === 'linkedin' &&
+          ['invalid_scope', 'unauthorized_scope_error', 'invalid_redirect_uri'].includes(
+            url.searchParams.get('error'),
+          )
+        )
+          return redirect('/?connection=linkedin-setup')
+        return redirect('/?connection=cancelled')
+      }
       try {
+        const revision = linkedInRevision
         const { identity, tokens } = await providers.exchange({ ...flow, code })
+        if (flow.platform === 'linkedin' && revision !== linkedInRevision)
+          return redirect('/?connection=linkedin-setup')
         check(sessions.get(session) > Date.now(), 'Session expired', 403)
         if (flow.expected && flow.expected.toLowerCase() !== identity.handle.toLowerCase())
           return redirect('/?connection=mismatch')
+        if (flow.member && flow.member !== identity.id) return redirect('/?connection=linkedin-mismatch')
         store.connect(flow.platform, identity, tokens)
       } catch {
-        return redirect('/?connection=failed')
+        return redirect(
+          flow.platform === 'linkedin' ? '/?connection=linkedin-setup' : '/?connection=failed',
+        )
       }
       return redirect('/?connection=success')
     }
@@ -312,6 +328,7 @@ export function createRouter({
           : undefined,
         mediaEnabled: store.mediaEnabled ?? true,
         canSetX: !!saveX,
+        canSetLinkedIn: !!saveLinkedIn,
         usage: usage.summary(),
         accounts: store.accounts(),
         removedBrowsers: store.accounts(true),
@@ -355,6 +372,7 @@ export function createRouter({
     if (!read) {
       const { id, version, action, at, platform } = body
       if (path === '/api/media') return send(await store.media(body, undefined, recheck))
+      if (path === '/api/calendar') return send(store.calendar(body, session, paused))
       if (path === '/api/create') return send(store.create(body.data))
       if (path === '/api/save') return send(store.update(id, body.data, version))
       if (path === '/api/handoff') return send(store.handoff(id, version))
@@ -381,6 +399,20 @@ export function createRouter({
       }
       if (path === '/api/remove-browser')
         return send(store.removeBrowser(id, body.destination, body.reviewed))
+      if (path === '/api/linkedin-app') {
+        check(live && saveLinkedIn, 'LinkedIn credentials are managed by the server.', 403)
+        check(
+          !store.get(`SELECT 1 FROM drafts d, json_each(d.data,'$.targets') t
+          JOIN accounts a ON a.id=json_extract(t.value,'$.accountId')
+          WHERE a.platform='linkedin' AND d.status IN ('scheduled','sending') LIMIT 1`),
+          'Finish or cancel queued LinkedIn posts before changing the LinkedIn app.',
+          409,
+        )
+        saveLinkedIn(body)
+        linkedInRevision++
+        for (const [key, flow] of flows) if (flow.platform === 'linkedin') flows.delete(key)
+        return send({ ok: true })
+      }
       if (path === '/api/x-app') {
         check(live && saveX, 'X credentials are managed by the server.', 403)
         check(
@@ -439,8 +471,18 @@ export function createRouter({
         check(providers.configured(platform), 'Configure the provider first')
         const expected = platform === 'x' && body.browserId != null ? store.account(body.browserId) : null
         if (expected) check(expected.method === 'browser', 'Select a browser profile')
+        let member
+        if (platform === 'linkedin' && body.reconnectId != null) {
+          check(Number.isSafeInteger(body.reconnectId), 'Choose a LinkedIn profile.')
+          member = store.get(
+            "SELECT remote FROM accounts WHERE platform='linkedin' AND method='api' AND id=?",
+            body.reconnectId,
+          )?.remote
+          check(member, 'Choose a LinkedIn profile.')
+        }
         const state = random(),
           flow = {
+            member,
             expected: expected?.handle,
             session,
             platform,

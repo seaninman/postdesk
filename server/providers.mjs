@@ -183,6 +183,13 @@ export function createProviders({
       headers,
       body,
     })
+    if (!x && fields.grant_type === 'authorization_code' && typeof data?.scope === 'string') {
+      const granted = new Set(data.scope.split(/[ ,]+/))
+      validate(
+        ['openid', 'profile', 'w_member_social'].every((scope) => granted.has(scope)),
+        'LinkedIn did not grant all required profile and sharing permissions.',
+      )
+    }
     const seconds = Number(data?.expires_in)
     validate(
       typeof data?.access_token === 'string' &&

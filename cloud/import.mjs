@@ -13,7 +13,7 @@ export const tables = {
   drafts: 'id,version,author,agent,data,status,createdAt,updatedAt,scheduledAt,postedAt,receipts,error',
   events: 'id,draft,version,action,actor,at',
 }
-export const configNames = ['x-app', 'last-drafts', 'last-media']
+export const configNames = ['x-app', 'linkedin-app', 'last-drafts', 'last-media']
 
 export const hash = (data) => createHash('sha256').update(data).digest('hex')
 export function signature(token, step, timestamp, checksum, size = '', id = '') {
@@ -31,7 +31,7 @@ const empty = (store) =>
     .some((table) => {
       if (table === 'config')
         return store.get(
-          "SELECT 1 FROM config WHERE name IN ('migration-complete','last-media','last-drafts','x-app') OR (name='delivery' AND value='enabled') LIMIT 1",
+          "SELECT 1 FROM config WHERE name IN ('migration-complete','last-media','last-drafts','x-app','linkedin-app') OR (name='delivery' AND value='enabled') LIMIT 1",
         )
       return store.get('SELECT 1 FROM ' + table + ' LIMIT 1')
     })

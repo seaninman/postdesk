@@ -65,6 +65,12 @@ Every X profile gets a separate grant under the same developer app. Switch to th
 
 ### LinkedIn
 
+1. In a live workspace, open **Accounts → Add account → LinkedIn → Set up LinkedIn**. You can also use **Workspace settings → LinkedIn setup**. Copy the redirect URL.
+2. Open your app in the [LinkedIn Developer Portal](https://www.linkedin.com/developers/apps). Under **Auth**, register the exact redirect URL shown by Postdesk. Check both products below under **Products**. Wait for the app to have access before continuing.
+3. Enter the app's client ID and client secret in Postdesk and select **Save LinkedIn app**. Postdesk encrypts the pair in the workspace. If the operator supplies either environment variable or enables native PKCE, the app setup is managed on the server. Finish any pending LinkedIn deliveries before changing stored credentials. Keep the original client ID for existing members.
+4. Choose **Continue to LinkedIn**. Check the member on the consent screen, approve access and confirm the profile under **Accounts**. This step does not publish or grant access to any agent. To renew access, choose **Reconnect** beside that member. Postdesk rejects a different member during renewal.
+5. To give a writer access, create a scoped agent key with the LinkedIn profile selected. Existing keys keep their original accounts. LinkedIn drafts always require owner approval.
+
 Enable [Sign In with LinkedIn using OpenID Connect](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) and [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin). The adapter requests `openid profile w_member_social`. It retrieves the member's subject ID from the userinfo endpoint and publishes to that person's public feed. Organization pages and private audiences are outside this version's scope.
 
 The [standard flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow) documents an HTTPS callback. If LinkedIn declines a loopback callback, use an approved HTTPS configuration or obtain [native PKCE enablement](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native) from LinkedIn. Native PKCE uses a literal loopback IP and the system browser. A local configuration flag alone cannot grant the entitlement.

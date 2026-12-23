@@ -397,3 +397,94 @@ test('automatic delivery requires an owner grant and works through the cloud ala
   await request('/api/agent-publishing', { ...settings, cap: 0 })
   await submit(403, 'disabled')
 })
+
+test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive Worker restart', async (t) => {
+  const clientId = random(),
+    clientSecret = random(),
+    grant = random()
+  let member = 'Member_123'
+  let exchanges = 0
+  const { start, login, request } = fixture(t, async (req) => {
+    if (req.url === 'https://www.linkedin.com/oauth/v2/accessToken') {
+      const data = new URLSearchParams(await req.text())
+      assert.ok(data.get('client_id') === clientId && data.get('client_secret') === clientSecret)
+      assert.equal(data.get('redirect_uri'), origin + '/oauth/linkedin/callback')
+      exchanges++
+      return Response.json({ access_token: grant, expires_in: 3600 })
+    }
+    if (req.url === 'https://api.linkedin.com/v2/userinfo') {
+      assert.ok(req.headers.get('authorization') === 'Bearer ' + grant)
+      return Response.json({ sub: member, name: 'Member' })
+    }
+    throw Error('Unexpected external request')
+  })
+  await start()
+  const pair = { clientId, clientSecret }
+  await request('/api/linkedin-app', pair, 401)
+  await login()
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const { id } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Fixture',
+    handle: '@fixture',
+  })
+  const { token } = await request('/api/grant', { name: 'X only', accountIds: [id] })
+  await request('/api/linkedin-app', pair, 403, token)
+  await request('/api/linkedin-app', { clientId: 'bad id', clientSecret }, 422)
+  await request('/api/linkedin-app', pair)
+  const getLink = async (reconnectId) => {
+    const url = new URL((await request('/api/connect', { platform: 'linkedin', reconnectId })).link)
+    assert.equal(url.origin + url.pathname, 'https://www.linkedin.com/oauth/v2/authorization')
+    assert.equal(url.searchParams.get('scope'), 'openid profile w_member_social')
+    assert.ok(url.searchParams.get('client_id') === clientId && !url.searchParams.has('client_secret'))
+    return '/oauth/linkedin/callback?state=' + url.searchParams.get('state')
+  }
+  const obsolete = await getLink()
+  await request('/api/linkedin-app', pair)
+  await request(obsolete + '&code=expired', null, 403)
+  const link = await getLink()
+  await start()
+  assert.equal(await request(link + '&code=fixture', null, 303), '/?connection=success')
+  await request(link + '&code=fixture', null, 403)
+  const state = await request('/api/state')
+  for (const item of [clientId, clientSecret, grant]) assert.ok(!JSON.stringify(state).includes(item))
+  assert.ok(state.providers.linkedin.configured && state.providers.x.configured)
+  const account = state.accounts.find((a) => a.platform === 'linkedin')
+  assert.equal(account.name, 'Member')
+  await request('/v2/social-sets/' + account.id, null, 403, token)
+  await request('/api/linkedin-app', { ...pair, clientId: random() }, 409)
+  await request('/api/connect', { platform: 'linkedin', reconnectId: id }, 422)
+  member = 'different'
+  assert.equal(
+    await request((await getLink(account.id)) + '&code=other', null, 303),
+    '/?connection=linkedin-mismatch',
+  )
+  member = 'Member_123'
+  assert.equal(
+    await request((await getLink(account.id)) + '&code=renew', null, 303),
+    '/?connection=success',
+  )
+  assert.equal(exchanges, 3)
+  assert.deepEqual((await request('/api/state')).accounts, state.accounts)
+  const data = {
+    targets: [{ accountId: account.id, posts: [{ text: 'LinkedIn draft' }] }],
+    planAt: '2099-10-01T12:00:00Z',
+  }
+  const create = { action: 'create', data }
+  await request('/api/calendar', create, 403, token)
+  const receipt = await request('/api/calendar', create)
+  await start()
+  await request('/api/calendar', { action: 'undo', ...receipt })
+  const draft = (await request('/api/state')).drafts[0]
+  assert.equal(draft.planAt, null)
+  assert.equal(draft.status, 'draft')
+  await request('/api/delivery', { enabled: true })
+  await request('/api/change', {
+    id: draft.id,
+    version: draft.version,
+    action: 'approve',
+    at: data.planAt,
+  })
+  await request('/api/linkedin-app', pair, 409)
+})

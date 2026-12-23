@@ -121,3 +121,90 @@ test('reschedule requires a future undelivered schedule, owner, enabled delivery
   assert.throws(() => store.change(id, moved.version, 'reschedule', original), { status: 409 })
   assert.equal(store.change(id, moved.version, 'cancel').status, 'draft')
 })
+
+const futureAt = (n) => new Date(Date.now() + n * 3600000).toISOString()
+const ref = (d) => ({ id: d.id, version: d.version })
+const swap = (a, b) => ({ action: 'swap', ...ref(a), otherId: b.id, otherVersion: b.version })
+test('dual schedules swap across accounts without changing contents or prior plans, undo is session-bound and single-use', (t) => {
+  const store = fixture(t, true)
+  const member = store.connect(
+    'linkedin',
+    { id: 'A', name: 'Member', handle: 'Member' },
+    { accessToken: random() },
+  )
+  const schedule = (accountId, text, n) => {
+    const d = store.create({ planAt: futureAt(4), targets: [{ accountId, posts: [{ text }] }] })
+    return store.change(d.id, d.version, 'approve', futureAt(n))
+  }
+  const a = schedule(1, 'Original', 2),
+    b = schedule(member, 'Member post', 3)
+  const c = (body, paused = false) => store.calendar(body, 'session', paused)
+  const action = swap(a, b)
+  assert.throws(() => c(action, true), { status: 409 })
+  assert.throws(() => c(swap(a, a)), { status: 422 })
+  const receipt = c(action)
+  const reverse = { action: 'undo', ...receipt }
+  for (const [previous, other] of [
+    [a, b],
+    [b, a],
+  ]) {
+    const d = store.draft(previous.id)
+    assert.equal(d.status, 'scheduled')
+    assert.equal(d.scheduledAt, other.scheduledAt)
+    assert.equal(d.planAt, previous.planAt)
+    assert.deepEqual(d.targets, previous.targets)
+  }
+  assert.throws(() => store.calendar(reverse, 'another', false), { status: 409 })
+  assert.throws(() => c({ ...reverse, undo: 'broken' }), { status: 409 })
+  assert.throws(() => c(reverse, true), { status: 409 })
+  assert.deepEqual(c(reverse), { ok: true })
+  assert.throws(() => c(reverse), { status: 409 })
+  assert.equal(store.draft(a.id).scheduledAt, a.scheduledAt)
+  assert.equal(store.draft(b.id).scheduledAt, b.scheduledAt)
+})
+test('swap and undo roll back writes and events on second-post failure, including a newer edit', (t) => {
+  const store = fixture(t)
+  const first = store.create({ ...data, planAt: futureAt(1) })
+  const d = store.create({ targets: [{ accountId: 1, posts: [{ text: 'Second' }] }] })
+  const second = store.change(d.id, d.version, 'approve', futureAt(2))
+  const count = () => store.all('SELECT * FROM events').length
+  const original = count()
+  assert.throws(() => store.calendar(swap(first, second), 'abc', true), { status: 409 })
+  assert.equal(count(), original)
+  assert.deepEqual(store.draft(first.id), first)
+  const receipt = store.calendar(swap(first, second), 'abc', false)
+  const after = store.draft(first.id)
+  assert.equal(after.planAt, second.scheduledAt)
+  assert.equal(after.status, 'draft')
+  assert.equal(store.draft(d.id).scheduledAt, first.planAt)
+  const changed = store.change(d.id, store.draft(d.id).version, 'reschedule', futureAt(5))
+  const prior = count()
+  assert.throws(() => store.calendar({ action: 'undo', ...receipt }, 'abc', false), { status: 409 })
+  assert.equal(count(), prior)
+  assert.deepEqual(store.draft(first.id), after)
+  assert.deepEqual(store.draft(d.id), changed)
+})
+test('expired receipts and elapsed schedules cannot restore approval, undo creation retains text', (t) => {
+  const store = fixture(t)
+  const run = (b) => store.calendar(b, 'abc', false)
+  const undo = (receipt) => run({ ...receipt, action: 'undo' })
+  const receipt = run({ action: 'create', data: { ...data, planAt: futureAt(1) } })
+  const [d] = store.drafts()
+  undo(receipt)
+  assert.equal(store.draft(d.id).planAt, null)
+  assert.deepEqual(store.draft(d.id).targets, d.targets)
+  const now = Date.now()
+  const scheduled = store.change(
+    d.id,
+    store.draft(d.id).version,
+    'approve',
+    new Date(now + 30000).toISOString(),
+  )
+  const cancel = run({ action: 'move', ...ref(scheduled), at: null })
+  const clock = t.mock.method(Date, 'now', () => now + 31000)
+  assert.throws(() => undo(cancel), { status: 409 })
+  const another = run({ action: 'move', ...ref(store.draft(d.id)), at: futureAt(2) })
+  clock.mock.mockImplementation(() => now + 92000)
+  assert.throws(() => undo(another), { status: 409 })
+  assert.equal(store.draft(d.id).status, 'draft')
+})

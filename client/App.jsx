@@ -84,13 +84,16 @@ function App() {
     const connection = new URLSearchParams(location.search).get('connection')
     if (connection) {
       history.replaceState({}, '', '/')
-      notify(
-        connection === 'success'
-          ? 'Account connected'
-          : connection === 'mismatch'
-            ? 'Wrong X account. No profile added. Check the handle and reconnect.'
-            : 'Connection ' + connection,
-      )
+      if (['linkedin-setup', 'linkedin-mismatch'].includes(connection)) {
+        dialog({ kind: 'connect', value: { platform: 'linkedin', issue: connection } })
+      } else
+        notify(
+          connection === 'success'
+            ? 'Account connected'
+            : connection === 'mismatch'
+              ? 'Wrong X account. No profile added. Check the handle and reconnect.'
+              : 'Connection ' + connection,
+        )
       if (connection === 'success') dialog({ kind: 'accounts' })
     }
     const before = (e) => {

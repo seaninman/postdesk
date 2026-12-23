@@ -547,3 +547,11 @@ test('X reply checks use exact provider IDs, only public originals and only thei
   assert.ok(url.searchParams.get('expansions').includes('attachments.media_keys'))
   assert.ok(!api.calls[0].body)
 })
+
+test('a partial LinkedIn access grant cannot be saved as a posting profile', async () => {
+  const api = mock([
+    Response.json({ access_token: 'fixture', expires_in: 3600, scope: 'openid,profile' }),
+  ])
+  await assert.rejects(api.exchange(linked), /sharing permissions/)
+  assert.equal(api.calls.length, 1)
+})

@@ -12,11 +12,19 @@ Choose **+** on a future day, an open hour in Week, or a free posting time. Sele
 
 A dashed card means **Planned**. The post remains a draft and cannot publish automatically. For a draft that supports scheduling, **Schedule** in the editor also offers **Save as planned draft**. To approve delivery, open the editor and review the schedule, destinations and contents. X replies that require a browser handoff still require manual posting. **Unverified** means Postdesk recorded a handoff without confirming delivery.
 
-## Move or cancel
+## Move, swap or cancel
 
 Drag a planned or scheduled post onto a day or time, or select the card's clock button. Check the date and time, then save. For scheduled posts, **Confirm reschedule** keeps the existing approval and changes when delivery runs. Live delivery can use provider credits. Closing the dialog leaves the old time in place. The server rejects a stale version, a paused workspace reschedule, or a post already due, sending or partially delivered.
 
+To exchange times, drag one card directly onto another. On mobile or with a keyboard, open the clock button and use **Swap times with**. Both posts need distinct future times. To swap between profiles, include both accounts in the calendar. Review both posts, their destinations and the new times before choosing **Confirm time swap**. Each post keeps its account, content and approval status. When you swap a planned draft with a scheduled post, the draft stays unapproved and the scheduled post publishes at the draft’s former time. If either post changed before confirmation, neither time moves.
+
 **Unschedule** cancels delivery. A draft that already had a planned date retains that date. **Remove planned date** removes the draft from the calendar and keeps it in Drafts. To change content on a scheduled post, cancel its schedule and review the changes before approving again.
+
+## Undo a calendar change
+
+After creating, moving, swapping, unscheduling or removing a planned date from **Plan**, click **Undo** in the bar at the bottom of the calendar within 60 seconds. A swap reverses both times together. Undoing a new plan keeps the draft and removes its planned date. **Undo after Unschedule restores automatic delivery at the old time** if the schedule is still valid. Live delivery may use provider credits.
+
+Undo applies only to the latest change in this Plan view. A new change, dismissal, leaving Plan or refreshing the page removes the button. An edit to either post prevents undo from overwriting that edit. Paused publishing blocks restoring a schedule. Undo cannot recall a sent post. Changes in the editor or the recurring posting times settings are separate from calendar undo.
 
 ## Recurring slots
 

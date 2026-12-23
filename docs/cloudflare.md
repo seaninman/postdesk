@@ -20,7 +20,7 @@ Cloudflare's [guided deployment](https://developers.cloudflare.com/workers/platf
 
 ## Connect and test
 
-Sign in and add profiles under **Accounts**. Register the exact OAuth callback shown for each provider, including `/oauth/x/callback` or `/oauth/linkedin/callback`. Configure X in Workspace settings or use the `X_CLIENT_ID` and `X_CLIENT_SECRET` Worker secrets. For LinkedIn configure `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`. See [provider setup](providers.md). Use `WORKSPACE_TIMEZONE` to change the default America/Chicago calendar. Reply and quote flags default off.
+Sign in and add profiles under **Accounts**. Register the exact OAuth callback shown for each provider, including `/oauth/x/callback` or `/oauth/linkedin/callback`. Configure X in Workspace settings or use the `X_CLIENT_ID` and `X_CLIENT_SECRET` Worker secrets. For LinkedIn use **Workspace settings → LinkedIn setup** or configure `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` as Worker secrets. See [provider setup](providers.md). Use `WORKSPACE_TIMEZONE` to change the default America/Chicago calendar. Reply and quote flags default off.
 
 Create a separate [writer key](agents.md) for each agent. From its always-on host, use the HTTPS REST API or the local stdio MCP bridge pointed at the same HTTPS origin. Submit a draft, confirm the destination and verify cross-account denial. API delivery starts paused. A planned date never grants approval. Owner approval queues the post. You can also [enable automatic X publishing](agents.md#automatic-x-publishing) for one key and profile at a time. Check **Queue** and **Posted** for final status.
 

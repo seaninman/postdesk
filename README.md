@@ -69,7 +69,7 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 | Publish to one X account in the browser              | Use a local X profile. You make the final click and record the published link.                                                                  |
 | Prepare drafts through an AI agent                   | Grant a writer specific account IDs. Use REST or any compatible stdio MCP client. No provider API credentials are needed for browser drafts.    |
 | Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                              |
-| Publish to LinkedIn or cross-post                    | Connect a personal LinkedIn profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
+| Publish to LinkedIn or cross-post                    | Use [LinkedIn setup](docs/providers.md#linkedin) to connect a personal profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
 
 **API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval unless you explicitly enable automatic X publishing for a writer. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
 
@@ -91,7 +91,7 @@ For unattended original X posts, open **Agents → Publishing → Set up** for t
 
 Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images (5 MB each) or one X video per entry. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 32 MB on Cloudflare SQLite or 100 MB locally and with the paid processor. Previews approximate the destination feed.
 
-**[Plan](docs/calendar.md)** offers Week, Month and Flex views, per-account weekday slots and drag-and-drop scheduling. Moving a planned draft keeps it unapproved. Moving a scheduled post requires owner confirmation.
+**[Plan](docs/calendar.md)** offers Week, Month and Flex views, per-account weekday slots and drag-and-drop scheduling. Moving a planned draft keeps it unapproved. Moving a scheduled post requires owner confirmation. Drag a card onto another to swap their times, or use the clock button. Undo the latest calendar change within 60 seconds.
 
 **[Analyze](docs/analytics.md)** shows publishing activity and optional X performance reports. Set a daily analytics budget to refresh recent posts and followers. Compare engagement, rank posts, export CSV and add suggested posting times to your calendar. Paid reads start disabled. Opening reports uses saved data.
 

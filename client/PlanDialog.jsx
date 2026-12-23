@@ -1,13 +1,76 @@
 import React, { useState } from 'react'
 import { DateTime } from 'luxon'
-import { acct, api, Avatar, empty, fmt, label, Modal, parts, timing } from './kit'
+import { acct, api, Avatar, empty, fmt, label, Modal, timing } from './kit'
 import { localFormat, localMinute, reservations } from '../server/calendar.mjs'
 
-// Freeze the destination, content and version shown on open. An owner can never
-// reschedule a later revision that arrived during an automatic workspace refresh.
-export default function PlanDialog({ entry, state, zone, close, notify, reload, select }) {
+export function canSwap(a, b, now) {
+  return (
+    a.id !== b.id &&
+    timing(a) !== timing(b) &&
+    [a, b].every(
+      (d) =>
+        !d.receipts.length &&
+        Date.parse(d.status === 'scheduled' ? d.scheduledAt : d.status === 'draft' ? d.planAt : '') > now,
+    )
+  )
+}
+
+const stamp = (draft, zone) => fmt(timing(draft), zone, 'ccc, LLL d, yyyy · h:mm a ZZZZ')
+const titleOf = (d) => (d.status === 'scheduled' ? 'Scheduled' : 'Planned')
+
+function Summary({ draft, other, state, zone, openEditor }) {
+  return (
+    <div className="planSummary">
+      {openEditor && (
+        <button className="clip blue" onClick={openEditor}>
+          Open editor
+        </button>
+      )}
+      <b>{label(draft)}</b>
+      {other && (
+        <div className="swapTimes">
+          <small>
+            {titleOf(draft)} · {stamp(draft, zone)}
+          </small>
+          <strong>New time · {stamp(other, zone)}</strong>
+          {zone !== state.zone && (
+            <small>
+              {stamp(other, state.zone)} · {state.zone}
+            </small>
+          )}
+        </div>
+      )}
+      {draft.targets.map((t) => {
+        const a = acct(state, t.accountId)
+        return (
+          <div key={t.accountId}>
+            <div className="row">
+              <Avatar a={a} badge size={26} />
+              <strong>{a.handle}</strong>
+            </div>
+            {t.replyTo && <small>Reply to post {t.replyTo}</small>}
+            {t.quoteId && <small>Quote post {t.quoteId}</small>}
+            {t.posts.map((p, i) => (
+              <div className="planText" key={i}>
+                {p.text}
+                {p.mediaIds.length > 0 && <small>Attachments · {p.mediaIds.length}</small>}
+              </div>
+            ))}
+          </div>
+        )
+      })}
+      {!other && (draft.planAt || draft.scheduledAt) && (
+        <small>Current time · {stamp(draft, zone)}</small>
+      )}
+    </div>
+  )
+}
+
+// Keep both revisions fixed while the calendar refreshes in the background.
+export default function PlanDialog({ entry, state, zone, close, notify, reload, select, remember }) {
   const { item, accounts, when: initial } = entry
   const [chosen, choose] = useState(item)
+  const [other, setOther] = useState(entry.swap)
   const [when, setWhen] = useState(initial)
   const [account, setAccount] = useState(accounts[0]?.id)
   const [busy, setBusy] = useState(false)
@@ -17,12 +80,22 @@ export default function PlanDialog({ entry, state, zone, close, notify, reload, 
   const options = entry.drafts.filter(
     (d) => d.status === 'draft' && !d.planAt && d.targets.some((t) => t.accountId === account),
   )
+  const swaps = item
+    ? entry.drafts
+        .filter(
+          (d) =>
+            canSwap(item, d, entry.openedAt) &&
+            d.targets.some((t) => accounts.some((a) => a.id === t.accountId)),
+        )
+        .sort((a, b) => timing(a).localeCompare(timing(b)))
+    : []
   const scheduled = chosen?.status === 'scheduled'
+  const affectsDelivery = scheduled || other?.status === 'scheduled'
   const dt = localMinute(when, zone)
   const at = dt?.toUTC().toISO()
   const blocked =
-    scheduled &&
-    (state.paused || chosen.receipts.length > 0 || Date.parse(chosen.scheduledAt) <= Date.now())
+    (affectsDelivery && state.paused) ||
+    (scheduled && (chosen.receipts.length > 0 || Date.parse(chosen.scheduledAt) <= Date.now()))
   const destinations = chosen ? chosen.targets.map((t) => t.accountId) : [account]
   const taken =
     dt &&
@@ -35,55 +108,71 @@ export default function PlanDialog({ entry, state, zone, close, notify, reload, 
     setBusy(true)
     setError('')
     try {
-      if (!remove && !(dt && dt > DateTime.now())) throw new Error('Choose an unambiguous future time.')
-      if (scheduled) {
-        await api('/api/change', {
-          id: chosen.id,
-          version: chosen.version,
-          action: remove ? 'cancel' : 'reschedule',
-          at: remove ? undefined : at,
-        })
-      } else if (chosen) {
-        await api('/api/save', {
-          id: chosen.id,
-          version: chosen.version,
-          data: { ...parts(chosen), planAt: remove ? null : at },
-        })
-      } else {
-        await api('/api/create', {
-          data: {
-            planAt: at,
-            tags: [
-              ...new Set(
-                tags
-                  .split(',')
-                  .map((t) => t.trim())
-                  .filter(Boolean),
-              ),
-            ],
-            targets: [empty(account, text)],
-          },
-        })
-      }
-      close()
-      notify(
-        scheduled
+      if (other && !canSwap(chosen, other, Date.now()))
+        throw new Error('Both times must still be in the future.')
+      if (!remove && !other && !(dt && dt > DateTime.now()))
+        throw new Error('Choose an unambiguous future time.')
+      const body = chosen
+        ? {
+            id: chosen.id,
+            version: chosen.version,
+            ...(other
+              ? { action: 'swap', otherId: other.id, otherVersion: other.version }
+              : { action: 'move', at: remove ? null : at }),
+          }
+        : {
+            action: 'create',
+            data: {
+              planAt: at,
+              tags: [
+                ...new Set(
+                  tags
+                    .split(',')
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                ),
+              ],
+              targets: [empty(account, text)],
+            },
+          }
+      const { undo } = await api('/api/calendar', body)
+      const message = other
+        ? 'Post times swapped'
+        : scheduled
           ? remove
             ? 'Schedule canceled'
             : 'Post rescheduled'
           : remove
             ? 'Planned date removed'
-            : 'Draft planned · Awaiting approval',
-      )
+            : 'Draft planned · Awaiting approval'
+      const detail =
+        scheduled && remove
+          ? 'Undo restores automatic delivery · ' + stamp(chosen, zone)
+          : !chosen
+            ? 'Undo keeps your draft without a planned date.'
+            : affectsDelivery
+              ? 'Undo restores the previous schedule.'
+              : 'Undo restores the previous plan.'
+      close()
+      remember({ undo, message, detail, until: Date.now() + 60000 })
       await reload().catch(() => notify('Saved. Refresh to see the latest calendar.'))
     } catch (err) {
       setError(err.message)
       setBusy(false)
+      if (err.status === 409) await reload().catch(() => {})
     }
   }
   return (
     <Modal
-      title={scheduled ? 'Review schedule change' : item ? 'Change planned time' : 'Plan a draft'}
+      title={
+        other
+          ? 'Review time swap'
+          : scheduled
+            ? 'Review schedule change'
+            : item
+              ? 'Change planned time'
+              : 'Plan a draft'
+      }
       close={() => !busy && close()}
     >
       {!item && (
@@ -142,60 +231,83 @@ export default function PlanDialog({ entry, state, zone, close, notify, reload, 
           )}
         </>
       )}
-      {chosen && (
-        <div className="planSummary">
-          <button
-            className="clip blue"
+      {!!swaps.length && (
+        <label>
+          Swap times with
+          <select
             disabled={busy}
-            onClick={() => {
-              close()
-              select(chosen)
+            value={other?.id || ''}
+            onChange={(e) => {
+              setError('')
+              setOther(swaps.find((d) => d.id === Number(e.target.value)))
             }}
           >
-            Open editor
-          </button>
-          <b>{label(chosen)}</b>
-          {chosen.targets.map((t) => {
-            const a = acct(state, t.accountId)
-            return (
-              <div key={t.accountId}>
-                <div className="row">
-                  <Avatar a={a} badge size={26} />
-                  <strong>{a.handle}</strong>
-                </div>
-                {t.replyTo && <small>Reply to post {t.replyTo}</small>}
-                {t.quoteId && <small>Quote post {t.quoteId}</small>}
-                {t.posts.map((p, i) => (
-                  <div className="planText" key={i}>
-                    {p.text}
-                    {p.mediaIds.length > 0 && <small>Attachments · {p.mediaIds.length}</small>}
-                  </div>
-                ))}
-              </div>
-            )
-          })}
-          {item && <small>Current time · {fmt(timing(chosen), zone, 'ccc, LLL d, h:mm a ZZZZ')}</small>}
-        </div>
+            <option value="">Choose a new time instead</option>
+            {swaps.map((d) => (
+              <option key={d.id} value={d.id}>
+                {stamp(d, zone)} · {titleOf(d)} ·{' '}
+                {d.targets.map((t) => acct(state, t.accountId).handle).join(', ')} · {label(d)}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-      <label>
-        {scheduled ? 'New publishing time' : 'Planned time'} · {zone}
-        <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
-      </label>
-      {at && state.zone !== zone && (
-        <small>
-          {fmt(at, state.zone, 'ccc, LLL d, h:mm a ZZZZ')} · {state.zone}
-        </small>
+      {chosen && (
+        <Summary
+          draft={chosen}
+          other={other}
+          state={state}
+          zone={zone}
+          openEditor={
+            other || busy
+              ? null
+              : () => {
+                  close()
+                  select(chosen)
+                }
+          }
+        />
       )}
-      {taken && <p className="red">Another post already uses this time.</p>}
-      <p>
-        {scheduled
-          ? blocked
-            ? 'Scheduling is unavailable. You can still cancel an upcoming delivery.'
-            : state.live
-              ? 'This approved post will publish automatically at the new time. API charges may apply.'
-              : 'Only the demo schedule will change.'
-          : 'Planned drafts stay unpublished until you review and approve them.'}
-      </p>
+      {other ? (
+        <>
+          <Summary draft={other} other={chosen} state={state} zone={zone} />
+          <p>
+            Only the times change. Each post keeps its accounts and approval status. Planned drafts stay
+            unpublished.
+          </p>
+          {affectsDelivery && (
+            <p className="note">
+              {state.paused
+                ? 'Publishing is paused. Scheduled posts cannot be swapped.'
+                : state.live
+                  ? 'Scheduled posts will publish automatically at their new times. API charges may apply.'
+                  : 'Only the demo schedule will change.'}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            {scheduled ? 'New publishing time' : 'Planned time'} · {zone}
+            <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
+          </label>
+          {at && state.zone !== zone && (
+            <small>
+              {fmt(at, state.zone, 'ccc, LLL d, h:mm a ZZZZ')} · {state.zone}
+            </small>
+          )}
+          {taken && <p className="red">Another post already uses this time.</p>}
+          <p>
+            {scheduled
+              ? blocked
+                ? 'Scheduling is unavailable. You can still cancel an upcoming delivery.'
+                : state.live
+                  ? 'This approved post will publish automatically at the new time. API charges may apply.'
+                  : 'Only the demo schedule will change.'
+              : 'Planned drafts stay unpublished until you review and approve them.'}
+          </p>
+        </>
+      )}
       {error && (
         <div role="alert" className="note warn">
           {error}
@@ -206,9 +318,15 @@ export default function PlanDialog({ entry, state, zone, close, notify, reload, 
         disabled={busy || blocked || (!chosen && !text.trim())}
         onClick={() => submit()}
       >
-        {scheduled ? 'Confirm reschedule' : chosen ? 'Plan draft' : 'Create planned draft'}
+        {other
+          ? 'Confirm time swap'
+          : scheduled
+            ? 'Confirm reschedule'
+            : chosen
+              ? 'Plan draft'
+              : 'Create planned draft'}
       </button>
-      {item && (
+      {item && !other && (
         <button className="btn secondary full" disabled={busy} onClick={() => submit(true)}>
           {scheduled ? 'Unschedule' : 'Remove planned date'}
         </button>
