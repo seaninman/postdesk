@@ -121,15 +121,43 @@ export function Modal({ title, close, children, wide = false }) {
     </dialog>
   )
 }
-export function PostImages({ post, state, remove }) {
+export const hasVideo = (state, post) =>
+  post.mediaIds.length === 1 && state.media.find((m) => m.id === post.mediaIds[0])?.mime === 'video/mp4'
+
+function AttachedVideo({ id }) {
+  const [failed, setFailed] = React.useState(false)
+  return (
+    <>
+      <video
+        src={'/api/media/' + id}
+        aria-label="Attached video"
+        controls
+        playsInline
+        preload="metadata"
+        onError={() => setFailed(true)}
+        onLoadedMetadata={() => setFailed(false)}
+      />
+      {failed && (
+        <small role="alert">Video unavailable. Check your sign-in and browser playback support.</small>
+      )}
+    </>
+  )
+}
+
+export function PostMedia({ post, state, remove }) {
   return post.mediaIds.length ? (
     <div className={'gallery grid' + post.mediaIds.length}>
       {post.mediaIds.map((id, i) => {
         const m = state.media.find((m) => m.id === id)
+        const video = m?.mime === 'video/mp4'
         return (
           <div key={id}>
-            <img src={'/api/media/' + id} alt={m?.alt || 'Attached image'} title={m?.alt} />
-            {remove && icon(X, 'Remove image ' + (i + 1), () => remove(id))}
+            {video ? (
+              <AttachedVideo id={id} />
+            ) : (
+              <img src={'/api/media/' + id} alt={m?.alt || 'Attached image'} title={m?.alt} />
+            )}
+            {remove && icon(X, video ? 'Remove video' : 'Remove image ' + (i + 1), () => remove(id))}
           </div>
         )
       })}
@@ -191,7 +219,7 @@ export function Preview({ state, t, mobile }) {
               {p.text ||
                 (!p.mediaIds.length && <span className="muted">Your post will appear here.</span>)}
             </div>
-            <PostImages post={p} state={state} />
+            <PostMedia post={p} state={state} />
             {t.paidPartnership && <small>Paid partnership</small>}
             {t.madeWithAi && <small>Made with AI</small>}
             <div className="socialicons">

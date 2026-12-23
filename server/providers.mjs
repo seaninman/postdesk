@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const X = 'https://api.x.com/2'
 const LI = 'https://api.linkedin.com'
 const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken'
 const X_ID = /^\d{1,22}$/
+const MEDIA_ID = /^\d{1,19}$/
+const SEGMENT_BYTES = 4 * 1024 * 1024
 const LI_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 function validate(condition, message) {
@@ -55,8 +58,19 @@ function checkRedirect(redirectUri, native) {
   validate(!native || loopback, 'LinkedIn native OAuth requires a loopback IP.')
 }
 
-function checkImages(images) {
+function checkMedia(images, x) {
   validate(Array.isArray(images) && images.length <= 4, 'Use at most four images per post.')
+  if (images.some((item) => item?.mime === 'video/mp4')) {
+    validate(x, 'MP4 uploads are only available for X.')
+    validate(images.length === 1, 'Attach one video without any other media.')
+    const { bytes, alt } = images[0]
+    validate(
+      bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 100_000_000,
+      'Use an MP4 up to 100 MB.',
+    )
+    validate(alt == null || alt === '', 'Image descriptions cannot be applied to videos.')
+    return
+  }
   for (const image of images) {
     validate(
       image &&
@@ -73,7 +87,7 @@ function checkImages(images) {
   }
 }
 
-export function createProviders({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export function createProviders({ env = process.env, fetchImpl = globalThis.fetch, wait = delay } = {}) {
   const nativeLinkedIn = env.LINKEDIN_NATIVE_PKCE === 'true'
   const linkedInVersion = env.LINKEDIN_VERSION || '202611'
 
@@ -89,7 +103,7 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
     )
   }
 
-  async function request(action, url, init, { final = false, json = true } = {}) {
+  async function request(action, url, init, { final = false, json = true, allowEmpty = false } = {}) {
     let response
     try {
       response = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) })
@@ -101,6 +115,7 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       await response.body?.cancel().catch(() => {})
       throw failure(action, final && (status < 400 || status === 408 || status >= 500), status)
     }
+    if (allowEmpty && response.status === 204) return
     if (!json) {
       await response.body?.cancel().catch(() => {})
       return response.headers
@@ -206,7 +221,77 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
     return tokenRequest(platform, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken })
   }
 
-  async function uploadX(image, headers) {
+  async function waitForXMedia(id, result, headers) {
+    // Only the initial upload or finalize response can signal synchronous success
+    // by omitting processing_info. Once pending, require an explicit success.
+    const deadline = Date.now() + 300_000
+    for (let checks = 0; ; checks++) {
+      validate(
+        result?.data?.id === id && !result.errors?.length,
+        'X did not confirm the uploaded media. The post was held.',
+      )
+      const info = result.data.processing_info
+      if ((!checks && info === undefined) || info?.state === 'succeeded') return id
+      validate(
+        info?.state === 'pending' || info?.state === 'in_progress',
+        'X could not process this media. Check its format and account limits.',
+      )
+      const seconds = info.check_after_secs ?? 1
+      validate(Number.isSafeInteger(seconds) && seconds >= 0, 'Invalid X media processing delay.')
+      const ms = Math.max(1, seconds) * 1000
+      validate(
+        checks < 120 && Date.now() + ms <= deadline,
+        'X media processing timed out. The post was held.',
+      )
+      await wait(ms)
+      result = await request('X media status', X + '/media/upload?command=STATUS&media_id=' + id, {
+        method: 'GET',
+        headers,
+      })
+    }
+  }
+
+  async function uploadXVideo(video, headers) {
+    const url = X + '/media/upload'
+    const init = await request('X video initialization', url + '/initialize', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        media_type: video.mime,
+        media_category: 'tweet_video',
+        total_bytes: video.bytes.length,
+      }),
+    })
+    const id = init?.data?.id
+    validate(
+      typeof id === 'string' && MEDIA_ID.test(id) && !init.errors?.length,
+      'Invalid X video upload ID.',
+    )
+    const session = url + '/' + id
+    for (let offset = 0; offset < video.bytes.length; offset += SEGMENT_BYTES) {
+      const chunk = video.bytes.subarray(offset, offset + SEGMENT_BYTES)
+      const body = new FormData()
+      body.set('segment_index', String(offset / SEGMENT_BYTES))
+      body.set('media', new Blob([chunk], { type: video.mime }), 'chunk.mp4')
+      const append = await request(
+        'X video segment',
+        session + '/append',
+        { method: 'POST', headers, body },
+        { allowEmpty: true },
+      )
+      validate(
+        append === undefined || (append?.data && !append.errors?.length),
+        'X rejected a video segment.',
+      )
+    }
+    const result = await request('X video finalization', session + '/finalize', {
+      method: 'POST',
+      headers,
+    })
+    return waitForXMedia(id, result, headers)
+  }
+
+  async function uploadXImage(image, headers) {
     const body = new FormData()
     body.set('media_category', 'tweet_image')
     body.set(
@@ -216,11 +301,8 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
     )
     const result = await request('X image upload', X + '/media/upload', { method: 'POST', headers, body })
     const id = result?.data?.id
-    const state = result?.data?.processing_info?.state
-    validate(
-      typeof id === 'string' && X_ID.test(id) && (!state || state === 'succeeded'),
-      'X did not confirm the image was ready. The post was held.',
-    )
+    validate(typeof id === 'string' && MEDIA_ID.test(id), 'Invalid X image upload ID.')
+    await waitForXMedia(id, result, headers)
     if (image.alt) {
       const meta = await request('X image description', X + '/media/metadata', {
         method: 'POST',
@@ -289,8 +371,8 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       tokens?.accessToken && tokens.expiresAt > Date.now(),
       'Renew authorization before publishing.',
     )
-    checkImages(images)
-    validate(typeof text === 'string' && (text.trim() || images.length), 'Add post text or an image.')
+    checkMedia(images, x)
+    validate(typeof text === 'string' && (text.trim() || images.length), 'Add post text or media.')
     const auth = { Authorization: 'Bearer ' + tokens.accessToken }
     const headers = { ...auth, 'Content-Type': 'application/json' }
     if (x) {
@@ -309,7 +391,10 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       if (paidPartnership === true) body.paid_partnership = true
       if (images.length) {
         const media_ids = []
-        for (const image of images) media_ids.push(await uploadX(image, auth))
+        for (const item of images) {
+          const upload = item.mime === 'video/mp4' ? uploadXVideo : uploadXImage
+          media_ids.push(await upload(item, auth))
+        }
         body.media = { media_ids }
       }
       const result = await request(

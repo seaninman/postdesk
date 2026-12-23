@@ -17,7 +17,8 @@ const sample = new Store()
 await seed(sample)
 const store = new Store({ live: true })
 for (const a of sample.accounts()) {
-  if (a.platform === 'x') store.addBrowser(a.name, a.handle)
+  if (a.platform === 'x')
+    store.connect('x', { id: String(a.id), name: a.name, handle: a.handle }, { accessToken: random() })
   else
     store.connect(
       'linkedin',
@@ -34,7 +35,7 @@ for (const draft of sample.drafts().filter((d) => d.status === 'draft')) {
 }
 const folder = mkdtempSync(join(tmpdir(), 'postdesk-capture-'))
 const ownerPassword = random()
-const { server } = createApp({ store, folder, origin, ownerPassword })
+const { server } = createApp({ store, folder, origin, ownerPassword, env: {} })
 server.listen(port, '127.0.0.1')
 let browser
 try {
@@ -67,11 +68,13 @@ try {
   await page.screenshot({ path: 'docs/workspace.png' })
   await button('Accounts')
   await button('Add account')
-  await page.getByLabel('X handle').waitFor()
+  await page.getByText('Set up X API').waitFor()
   await page.locator('dialog').screenshot({ path: 'docs/accounts.png' })
+  await button('Set up X API')
   await button('Close')
   await page.locator('.snippet').nth(1).click()
-  await button('Review & publish')
+  await button('Draft actions')
+  await button('Finish in browser')
   await page.getByText('Publish to X', { exact: true }).waitFor()
   await page.locator('dialog').screenshot({ path: 'docs/handoff.png' })
 } finally {

@@ -105,18 +105,26 @@ try {
   ]) {
     const browserOption = page.getByRole('button', { name: /^Browser/ })
     const apiOption = page.getByRole('button', { name: /^X API/ })
-    assert.equal(await browserOption.getAttribute('aria-pressed'), 'true')
-    if (name === 'North') {
-      await apiOption.click()
-      assert.equal(await button('Continue to provider').isDisabled(), true)
-      await browserOption.click()
-    }
+    assert.equal(await apiOption.getAttribute('aria-pressed'), 'true')
+    assert.equal(await button('Continue to provider').isDisabled(), true)
+    await button('Set up X API').waitFor()
+    await browserOption.click()
     await page.getByLabel('Display name').fill(name)
     await page.getByLabel('X handle').fill(handle)
     await click('Add X account')
     await dialog.getByText(name, { exact: true }).waitFor()
     if (name === 'North') await click('Add account')
   }
+  await click('Close')
+  await click('Workspace settings')
+  await click('X API setup')
+  await dialog.getByText(origin + '/oauth/x/callback').waitFor()
+  await dialog.getByLabel('Client ID').fill('test-client')
+  await dialog.getByLabel('Client secret').fill('test-secret')
+  await click('Save X app')
+  await button('Continue to provider').waitFor()
+  assert.equal(await button('Continue to provider').isEnabled(), true)
+  await click('Close')
   const state = await owner('state')
   assert(state.live && state.paused)
   assert.deepEqual(

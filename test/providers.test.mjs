@@ -24,6 +24,15 @@ const fresh = { accessToken: 'example-access', expiresAt: Date.now() + 3600_000 
 const x = { platform: 'x', tokens: fresh, identity: { id: '123' }, text: 'Hello' }
 const li = { ...x, platform: 'linkedin', identity: { id: 'ABC-def_42' } }
 const image = { bytes: Buffer.from('fixture'), mime: 'image/png', alt: 'Diagram' }
+const video = { bytes: Buffer.from('fixture'), mime: 'video/mp4', alt: '' }
+const xMedia = (state, seconds) =>
+  Response.json({
+    data: {
+      id: '1880028106020515840',
+      processing_info: state ? { state, check_after_secs: seconds } : undefined,
+    },
+  })
+const segment = () => Response.json({ data: { expires_at: 123 } })
 const xPost = () => Response.json({ data: { id: '1234567890123456789' } }, { status: 201 })
 const liPost = () => new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:12345' } })
 const liUpload = (id) =>
@@ -43,8 +52,13 @@ function mock(replies = [], overrides = {}) {
     if (!reply) throw new Error('Unexpected provider call')
     return reply
   }
-  const api = createProviders({ env: { ...env, ...overrides }, fetchImpl })
-  return { ...api, calls }
+  const waits = []
+  const api = createProviders({
+    env: { ...env, ...overrides },
+    fetchImpl,
+    wait: async (ms) => waits.push(ms),
+  })
+  return { ...api, calls, waits }
 }
 
 test('X PKCE authorization and identity use the same server-side OAuth client', async () => {
@@ -215,9 +229,134 @@ test('X uploads in order, verifies alt text, and references media IDs', async ()
   assert.equal(metadata.url, 'https://api.x.com/2/media/metadata')
   assert.deepEqual(JSON.parse(metadata.body), { id: '901', metadata: { alt_text: { text: image.alt } } })
   assert.deepEqual(JSON.parse(post.body).media.media_ids, ['901', '902'])
-  const pending = mock([Response.json({ data: { id: '12', processing_info: { state: 'pending' } } })])
-  await assert.rejects(pending.publish({ ...x, images: [image] }), /image was ready/)
-  assert.equal(pending.calls.length, 1)
+  const pending = mock([xMedia('pending', 2), xMedia('failed')])
+  await assert.rejects(pending.publish({ ...x, images: [image] }), /could not process/)
+  assert.equal(pending.calls.length, 2)
+  assert.deepEqual(pending.waits, [2000])
+})
+
+test('X sends ordered binary MP4 segments and waits for successful processing before publishing', async () => {
+  const bytes = Buffer.alloc(4 * 1024 * 1024 + 3, 7)
+  bytes.set([1, 2, 3], bytes.length - 3)
+  const api = mock([
+    xMedia(),
+    segment(),
+    new Response(null, { status: 204 }),
+    xMedia('pending', 3),
+    xMedia('in_progress', 2),
+    xMedia('succeeded'),
+    xPost(),
+  ])
+  const receipt = await api.publish({ ...x, images: [{ ...video, bytes }], madeWithAi: true })
+  assert.equal(receipt.id, '1234567890123456789')
+  const id = '1880028106020515840'
+  const base = 'https://api.x.com/2/media/upload'
+  assert.deepEqual(
+    api.calls.map((c) => c.method + ' ' + c.url),
+    [
+      'POST ' + base + '/initialize',
+      'POST ' + base + '/' + id + '/append',
+      'POST ' + base + '/' + id + '/append',
+      'POST ' + base + '/' + id + '/finalize',
+      'GET ' + base + '?command=STATUS&media_id=' + id,
+      'GET ' + base + '?command=STATUS&media_id=' + id,
+      'POST https://api.x.com/2/tweets',
+    ],
+  )
+  for (const call of api.calls) {
+    assert.equal(call.headers.Authorization, 'Bearer ' + fresh.accessToken)
+    assert.equal(call.redirect, 'error')
+  }
+  assert.deepEqual(api.waits, [3000, 2000])
+  const [init, first, second, finalize] = api.calls
+  assert.equal(init.headers['Content-Type'], 'application/json')
+  assert.deepEqual(JSON.parse(init.body), {
+    media_type: 'video/mp4',
+    media_category: 'tweet_video',
+    total_bytes: bytes.length,
+  })
+  for (const [index, { body, headers }] of [first, second].entries()) {
+    assert.equal(headers['Content-Type'], undefined)
+    assert.equal(body.get('segment_index'), String(index))
+    const file = body.get('media')
+    assert.equal(file.type, 'video/mp4')
+    assert.deepEqual(
+      Buffer.from(await file.arrayBuffer()),
+      index ? bytes.subarray(-3) : bytes.subarray(0, -3),
+    )
+  }
+  assert.equal(finalize.body, undefined)
+  assert.deepEqual(JSON.parse(api.calls.at(-1).body), {
+    text: x.text,
+    media: { media_ids: [id] },
+    made_with_ai: true,
+  })
+})
+
+test('X can publish a video without a caption when finalization finishes synchronously', async () => {
+  const api = mock([xMedia(), segment(), xMedia(), xPost()])
+  await api.publish({ ...x, text: '', images: [video] })
+  assert.deepEqual(JSON.parse(api.calls.at(-1).body), { media: { media_ids: ['1880028106020515840'] } })
+  assert.deepEqual(api.waits, [])
+})
+
+test('X stops before publication on incomplete video uploads, mismatches, errors and timeouts', async () => {
+  for (const replies of [
+    [Response.json({ data: { id: '../bad' } })],
+    [xMedia(), new Error('PRIVATE')],
+    [xMedia(), Response.json({ data: {}, errors: [{ detail: 'PRIVATE' }] })],
+    [xMedia(), segment(), new Response('PRIVATE', { status: 400 })],
+    [xMedia(), segment(), Response.json({ data: { id: '321' } })],
+    [xMedia(), segment(), xMedia('failed')],
+    [xMedia(), segment(), xMedia('pending', 301)],
+    [xMedia(), segment(), xMedia('in_progress', -1)],
+    [xMedia(), segment(), xMedia('pending'), xMedia()],
+    [xMedia(), segment(), xMedia('pending'), xMedia('failed')],
+    [xMedia(), segment(), xMedia('pending'), xMedia('unexpected')],
+    [
+      xMedia(),
+      segment(),
+      xMedia('pending'),
+      Response.json({ data: { id: '321', processing_info: { state: 'succeeded' } } }),
+    ],
+    [xMedia(), segment(), xMedia('pending'), new Response('PRIVATE', { status: 429 })],
+  ]) {
+    const expected = replies.length
+    const api = mock(replies)
+    await assert.rejects(
+      api.publish({ ...x, images: [video] }),
+      (e) => e.uncertain === false && !e.message.includes('PRIVATE'),
+    )
+    assert.equal(api.calls.length, expected)
+    assert.ok(api.calls.every((call) => !call.url.endsWith('/tweets')))
+  }
+})
+
+test('X refuses to retry a video post after an ambiguous publish response', async () => {
+  const api = mock([xMedia(), segment(), xMedia('succeeded'), new Error('PRIVATE')])
+  await assert.rejects(
+    api.publish({ ...x, images: [video] }),
+    (e) => e.uncertain === true && !e.message.includes('PRIVATE'),
+  )
+  assert.equal(api.calls.length, 4)
+  assert.equal(api.calls.at(-1).url, 'https://api.x.com/2/tweets')
+})
+
+test('Video attachments must be a single non-empty MP4 up to 100 MB, exclusively on X', async () => {
+  const api = mock()
+  for (const images of [
+    [video, image],
+    [image, video],
+    [video, video],
+    [{ ...video, mime: 'video/webm' }],
+    [{ ...video, bytes: Buffer.alloc(0) }],
+    [{ ...video, bytes: Buffer.alloc(100_000_001) }],
+    [{ ...video, alt: 'Not an image' }],
+  ]) {
+    await assert.rejects(api.publish({ ...x, images }))
+  }
+  await assert.rejects(api.publish({ ...li, images: [video] }), /only available for X/)
+  assert.equal(api.calls.length, 0)
 })
 
 test('LinkedIn sends personal feed posts as literal text and verifies the response ID', async () => {

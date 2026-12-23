@@ -1,13 +1,13 @@
 # Run one private workspace
 
-## Local browser publishing
+## Local setup
 
 Follow the [quick start](../README.md#run-locally). The default `npm start` creates a real, empty workspace. It does not require provider credentials. The server binds to `127.0.0.1` on port `4317` by default. Use the exact origin the server prints.
 
 1. On the host computer, open the local address directly. For a new installation, enter a random owner password of at least 20 characters in both fields and select **Create workspace**. Save the password in a password manager. The local setup stores a salted scrypt hash. The first person or process to complete setup becomes the owner, so use a trusted host.
-2. Under **Accounts → Add account**, enter a display name and an X handle, then select **Add X account**. Add separate profiles for the other brands you manage. The browser profile records your intended author and uses no X OAuth grant.
+2. For the default X API workflow, follow [Enable API delivery](#enable-api-delivery). For manual publishing under **Accounts → Add account → Browser**, enter a display name and an X handle, then select **Add X account**. Add separate profiles for the other brands you manage. The browser profile records your intended author and uses no X OAuth grant.
 3. Give each [agent](agents.md) only the profile IDs it needs. Check that each writer can submit a draft and cannot access another product's profile.
-4. Use **Review & publish → Publish to X** to move a draft to the X composer. Verify the active handle, content and attachments on X before clicking **Post**. Return to Postdesk and paste the published link to record it. See [browser publishing details](providers.md#browser-publishing-on-x) for threads, images and replies.
+4. For manual posts use **Review & publish → Publish to X** to move a draft to the X composer. Verify the active handle, content and attachments on X before clicking **Post**. Return to Postdesk and paste the published link to record it. See [browser publishing details](providers.md#browser-publishing-on-x) for threads, images and replies.
 
 Owner sessions expire after 12 hours or a server restart. You can sign out in workspace settings. Stop the server with Ctrl+C. Agents need the server running to submit new drafts.
 
@@ -15,16 +15,16 @@ Owner sessions expire after 12 hours or a server restart. You can sign out in wo
 
 No environment file is required for local browser publishing. To override defaults, copy `.env.example` to `.env`, restrict it to the service account and restart after changes. Keep secrets and workspace files outside version control and cloud-synced folders.
 
-| Variable              | Default           | Purpose                                                                                                                                        |
-| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTDESK_MODE`       | `live`            | Use a real workspace with owner sign-in. `npm run demo` forces `demo` for simulated posts in a separate workspace.                             |
-| `POSTDESK_PAUSED`     | `true`            | Only the literal value `false` enables live API delivery. Browser posting remains available while paused.                                      |
-| `DATA_DIR`            | `.data`           | Persistent local storage. Live and demo workspaces occupy separate subdirectories.                                                             |
-| `PORT`                | `4317`            | Loopback HTTP port.                                                                                                                            |
-| `WORKSPACE_TIMEZONE`  | `America/Chicago` | IANA time zone used for the calendar and posting slots.                                                                                        |
-| `OWNER_PASSWORD_FILE` | Unset             | Path to a private file containing the owner password. Required for a configured public origin and workspaces already using file-based sign-in. |
-| `PUBLIC_ORIGIN`       | Unset             | Canonical HTTPS origin of a trusted private proxy, without a path or trailing slash.                                                           |
-| `ENCRYPTION_KEY_FILE` | Unset             | Optional path to the live workspace's 32-byte binary encryption key.                                                                           |
+| Variable              | Default           | Purpose                                                                                                                                                           |
+| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTDESK_MODE`       | `live`            | Use a real workspace with owner sign-in. `npm run demo` forces `demo` for simulated posts in a separate workspace.                                                |
+| `POSTDESK_PAUSED`     | Unset             | When unset, use the saved workspace setting (paused on first run). Set `true` to force a pause or `false` to force API delivery on. Both lock the in-app control. |
+| `DATA_DIR`            | `.data`           | Persistent local storage. Live and demo workspaces occupy separate subdirectories.                                                                                |
+| `PORT`                | `4317`            | Loopback HTTP port.                                                                                                                                               |
+| `WORKSPACE_TIMEZONE`  | `America/Chicago` | IANA time zone used for the calendar and posting slots.                                                                                                           |
+| `OWNER_PASSWORD_FILE` | Unset             | Path to a private file containing the owner password. Required for a configured public origin and workspaces already using file-based sign-in.                    |
+| `PUBLIC_ORIGIN`       | Unset             | Canonical HTTPS origin of a trusted private proxy, without a path or trailing slash.                                                                              |
+| `ENCRYPTION_KEY_FILE` | Unset             | Optional path to the live workspace's 32-byte binary encryption key.                                                                                              |
 
 The demo needs no owner login. Keep it local and fictional. Changing modes never moves profiles, keys or drafts between workspaces. If you previously used `POSTDESK_MODE=demo`, remove that override to use browser publishing in a new, empty live workspace.
 
@@ -36,12 +36,14 @@ Use `OWNER_PASSWORD_FILE` when deploying behind a trusted proxy. Generate a rand
 
 For HTTPS, set `PUBLIC_ORIGIN`, preserve the original Host header, restrict access to trusted users and avoid logging callback URLs, request bodies, cookies or authorization headers. The server still listens on loopback. First-time password creation through a proxy is disabled. Do not expose the demo through a proxy.
 
-## Enable optional API delivery
+## Enable API delivery
 
-1. Start with `POSTDESK_PAUSED=true`. Review the [provider setup](providers.md), callback URLs, required permissions and charges. Configure only the providers you intend to use.
-2. Restart and authorize one profile at a time under **Accounts → Add account**. Verify the returned handle and ID. A browser profile and an API connection for the same handle have distinct IDs and grants. Reauthorizing the same remote identity preserves its API profile ID.
-3. Check the queue and spending limits. Set `POSTDESK_PAUSED=false` and restart only when ready for pending approved jobs to run. Browser profiles cannot be scheduled for delivery. Select an API-connected profile to schedule.
-4. For a first live test, approve one post to one destination. Verify the actual author, text, attachments and post URL on the network. Check that another scheduler will not also send the same content before moving additional schedules.
+1. In **Workspace settings → X API setup**, register the exact callback and save the OAuth 2.0 credentials for a confidential Web App. No restart is required. The client secret is encrypted with the workspace key. [Provider setup](providers.md) covers credentials and charges.
+2. Connect one profile at a time under **Accounts → Add account**. Verify each handle and ID. Reauthorizing a remote identity renews its API grant. Browser profiles remain separate.
+3. Check provider spending limits. **Workspace settings → API delivery** controls all connected providers and persists across restarts. Each post or schedule requires owner approval. Pause here to prevent the worker from picking up new deliveries. An in-flight draft can still finish. Cancel pending schedules before re-enabling in the UI.
+4. For server-managed environments, environment credentials take precedence as a pair. Setting either X credential disables in-app editing. Explicit `POSTDESK_PAUSED` values override saved settings. Removing an override restores the previous setting, so check for pending jobs before restarting.
+5. For video, install FFmpeg and ensure `ffprobe -version` runs as the server user. Allow 100 MB request bodies on a private proxy. Keep free space for temporary uploads, SQLite storage and backups.
+6. For a first live test, approve one post to one destination. Verify the actual author, text, attachments and post URL on the network. Check that another scheduler will not also send the same content before moving additional schedules.
 
 ## Delivery and recovery
 

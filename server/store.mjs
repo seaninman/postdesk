@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
+import { readSync } from 'node:fs'
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
 import { z } from 'zod'
 import twitter from 'twitter-text'
@@ -10,6 +11,7 @@ export const random = () => randomBytes(32).toString('base64url')
 export function check(value, message, status = 422) {
   if (!value) throw Object.assign(new Error(message), { status })
 }
+const chunkSize = 512 * 1024
 const now = () => new Date().toISOString()
 const id = z.number().int().positive()
 const target = z.strictObject({
@@ -36,14 +38,14 @@ const schema = z.strictObject({
   targets: z.array(target).min(1).max(2),
 })
 const clean = (t) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
-function seal(key, data, context) {
+export function seal(key, data, context) {
   const iv = randomBytes(12),
     cipher = createCipheriv('aes-256-gcm', key, iv)
   cipher.setAAD(Buffer.from(context))
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted])
 }
-function unseal(key, raw, context) {
+export function unseal(key, raw, context) {
   const data = Buffer.from(raw),
     cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
   cipher.setAAD(Buffer.from(context))
@@ -72,6 +74,7 @@ export class Store {
    CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,platform TEXT,remote TEXT,name TEXT,handle TEXT,secret BLOB,slots TEXT DEFAULT '["09:00","15:00"]',UNIQUE(platform,remote));
    CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY,name TEXT,digest TEXT UNIQUE,accountIds TEXT,revoked INTEGER DEFAULT 0);
    CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY,agent INTEGER,mime TEXT,alt TEXT,bytes BLOB);
+   CREATE TABLE IF NOT EXISTS videoChunks(media INTEGER REFERENCES media(id) ON DELETE CASCADE,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(media,part)) WITHOUT ROWID;
    CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY,version INTEGER DEFAULT 1,author TEXT,agent INTEGER,idem TEXT,signature TEXT,data TEXT,status TEXT DEFAULT 'draft',createdAt TEXT,updatedAt TEXT,scheduledAt TEXT,postedAt TEXT,receipts TEXT DEFAULT '[]',error TEXT, UNIQUE(agent,idem));
    CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,draft INTEGER,version INTEGER,action TEXT,actor TEXT,at TEXT);
    CREATE INDEX IF NOT EXISTS due ON drafts(status,scheduledAt);`)
@@ -252,10 +255,63 @@ export class Store {
     ).lastInsertRowid
     return { id, mime, alt }
   }
+  checkVideoGrant(agent) {
+    check(
+      !agent || this.accounts().some((a) => a.platform === 'x' && agent.accountIds.includes(a.id)),
+      'Video uploads require access to an X account',
+      403,
+    )
+  }
+  // Store bounded rows in the workspace database. A range request should never
+  // have to load the entire video and existing SQLite backup procedures still work.
+  insertVideo(fd, size, agent) {
+    this.checkVideoGrant(agent)
+    return this.tx(() => {
+      const id = this.run(
+        "INSERT INTO media(agent,mime,alt) VALUES(?,'video/mp4','')",
+        agent?.id ?? null,
+      ).lastInsertRowid
+      const add = this.db.prepare('INSERT INTO videoChunks VALUES(?,?,?)')
+      const buffer = Buffer.allocUnsafe(chunkSize)
+      for (let pos = 0; pos < size; pos += chunkSize) {
+        const n = Math.min(chunkSize, size - pos)
+        check(readSync(fd, buffer, 0, n, pos) === n, 'Unable to read video')
+        add.run(id, pos / chunkSize, buffer.subarray(0, n))
+      }
+      return { id, mime: 'video/mp4', alt: '' }
+    })
+  }
+  mediaInfo(id) {
+    const row = this.get(
+      'SELECT mime,alt,COALESCE(length(bytes), (SELECT SUM(length(bytes)) FROM videoChunks WHERE media=?)) AS size FROM media WHERE id=?',
+      id,
+      id,
+    )
+    check(row?.size, 'Media not found', 404)
+    return row
+  }
+  *mediaRange(id, mime, start, end) {
+    if (mime !== 'video/mp4') {
+      yield this.get('SELECT bytes FROM media WHERE id=?', id).bytes.subarray(start, end + 1)
+      return
+    }
+    const part = this.db.prepare('SELECT bytes FROM videoChunks WHERE media=? AND part=?')
+    for (let pos = start; pos <= end; pos += chunkSize - (pos % chunkSize)) {
+      const { bytes } = part.get(id, Math.floor(pos / chunkSize))
+      const offset = pos % chunkSize
+      yield bytes.subarray(offset, offset + end - pos + 1)
+    }
+  }
   image(id) {
-    const row = this.get('SELECT mime,alt,bytes FROM media WHERE id=?', id)
-    check(row, 'Image not found', 404)
-    return { ...row, bytes: Buffer.from(row.bytes) }
+    const { mime, alt, size } = this.mediaInfo(id)
+    const bytes = Buffer.allocUnsafe(size)
+    let offset = 0
+    for (const chunk of this.mediaRange(id, mime, 0, size - 1)) {
+      bytes.set(chunk, offset)
+      offset += chunk.length
+    }
+    check(offset === size, 'Incomplete media file')
+    return { mime, alt, bytes }
   }
   hydrate({ data, receipts, agent, idem, signature, ...fields }) {
     return { ...fields, ...JSON.parse(data), agentId: agent, receipts: JSON.parse(receipts) }
@@ -281,7 +337,7 @@ export class Store {
   }
   validate(data, agent, delivery = null) {
     const result = schema.safeParse(data)
-    check(result.success, 'Check the draft title, destinations, posts, images and tags')
+    check(result.success, 'Check the draft title, destinations, posts, attachments and tags')
     const d = result.data,
       seen = new Set()
     if (d.planAt) d.planAt = new Date(d.planAt).toISOString()
@@ -305,10 +361,14 @@ export class Store {
         check(!t.quoteId || this.quotes, 'Quote posts require X Enterprise access.')
       }
       for (const p of t.posts) {
-        check(new Set(p.mediaIds).size === p.mediaIds.length, 'Duplicate image')
+        check(new Set(p.mediaIds).size === p.mediaIds.length, 'Duplicate attachment')
         for (const mid of p.mediaIds) {
-          const m = this.get('SELECT agent FROM media WHERE id=?', mid)
-          check(m && (!agent || m.agent === agent.id), 'Image unavailable', 403)
+          const m = this.get('SELECT agent,mime FROM media WHERE id=?', mid)
+          check(m && (!agent || m.agent === agent.id), 'Attachment unavailable', 403)
+          if (m.mime === 'video/mp4') {
+            check(a.platform === 'x', 'Videos are supported on X only')
+            check(p.mediaIds.length === 1, 'Use one video or up to four images per X post')
+          }
         }
         if (delivery) {
           check(p.text.trim() || p.mediaIds.length, 'Remove empty posts first')
@@ -517,7 +577,7 @@ export class Store {
 }
 
 // Run a single worker per store. Record each successful post before taking the next one.
-export function worker(store, providers) {
+export function worker(store, providers, isPaused = () => false) {
   let busy = false
   async function deliver(d) {
     const receipts = d.receipts
@@ -537,7 +597,10 @@ export function worker(store, providers) {
             replyTo = existing.id
             continue
           }
-          if (store.live && tokens.expiresAt < Date.now() + 120000) {
+          const video =
+            post.mediaIds.length === 1 &&
+            store.get('SELECT mime FROM media WHERE id=?', post.mediaIds[0]).mime === 'video/mp4'
+          if (store.live && tokens.expiresAt < Date.now() + (video ? 600000 : 120000)) {
             tokens = await providers.refresh({ platform, tokens })
             check(
               store.run(
@@ -551,7 +614,7 @@ export function worker(store, providers) {
             )
             a.secret = store.get('SELECT secret FROM accounts WHERE id=?', a.id).secret
           }
-          const images = post.mediaIds.map((id) => store.image(id))
+          const images = store.live ? post.mediaIds.map((id) => store.image(id)) : []
           awaitingPost = true
           const result = store.live
             ? await providers.publish({
@@ -603,7 +666,7 @@ export function worker(store, providers) {
     if (busy) return
     busy = true
     try {
-      while (true) {
+      while (!isPaused()) {
         const row = store.get(
           "UPDATE drafts SET status='sending',version=version+1 WHERE id=(SELECT id FROM drafts WHERE status='scheduled' AND scheduledAt<=? ORDER BY scheduledAt,id LIMIT 1) RETURNING *",
           now(),

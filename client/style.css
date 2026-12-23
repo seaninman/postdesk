@@ -729,6 +729,32 @@ article {
   height: auto;
   max-height: 420px;
 }
+.gallery video,
+video.upload {
+  display: block;
+  background: #10131b;
+  width: 100%;
+  object-fit: contain;
+}
+.gallery video {
+  max-height: min(50dvh, 420px);
+}
+.gallery small {
+  padding: 8px 12px;
+}
+.videolimits {
+  margin-top: 8px;
+}
+.uploadprogress {
+  color: var(--soft);
+  font-size: 12px;
+  margin-top: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.uploadprogress progress {
+  accent-color: var(--blue);
+  height: 10px;
+}
 .grid3 > div:first-child {
   grid-row: span 2;
 }
@@ -1731,4 +1757,13 @@ button[aria-pressed='true'] .radio {
   max-width: 355px;
   text-align: center;
   margin: 0 16px;
+}
+
+.apiSwitch {
+  color: var(--blue);
+  margin-top: 12px;
+  padding: 5px 0;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
 }

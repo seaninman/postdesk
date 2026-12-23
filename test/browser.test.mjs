@@ -111,7 +111,7 @@ test('missing external password never opens a populated workspace for enrollment
   fresh.db.close()
 })
 
-test('default browser X profiles need no tokens, stay isolated from the API and enforce owner confirmation', async (t) => {
+test('explicit browser X profiles need no tokens, stay isolated from the API and enforce owner confirmation', async (t) => {
   const store = new Store({ live: true })
   const password = random()
   const calls = []
@@ -126,7 +126,12 @@ test('default browser X profiles need no tokens, stay isolated from the API and 
   }
   const { request, tick } = await http(t, store, { ownerPassword: password, providers })
   await request('/api/login', { password })
-  const first = await request('/api/connect', { platform: 'x', name: 'One', handle: 'one' })
+  const first = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'One',
+    handle: 'one',
+  })
   await request('/api/connect', { platform: 'x', method: 'browser', name: 'Two', handle: '@two' })
   await request(
     '/api/connect',
@@ -283,5 +288,58 @@ test('older OAuth profiles retain their grants during the method migration', asy
     () => createApp({ store, origin: 'http://127.0.0.1:4317' }),
     /Restore OWNER_PASSWORD_FILE/,
   )
+  store.db.close()
+})
+
+test('X OAuth is the default and the encrypted workspace app survives restart without exposing credentials', async (t) => {
+  const open = workspace(t)
+  const password = random()
+  const credentials = { clientId: random(), clientSecret: random() }
+  let store = open()
+  let { request } = await http(t, store, { ownerPassword: password, env: {} })
+  await request('/api/x-app', credentials, 401)
+  await request('/api/login', { password })
+  await request('/api/x-app', { clientId: 'invalid id', clientSecret: '' }, 422)
+  await request('/api/x-app', credentials)
+  const saved = store.get("SELECT value FROM config WHERE name='x-app'").value
+  for (const privateField of Object.values(credentials)) assert.ok(!saved.includes(privateField))
+  store.db.close()
+  store = open()
+  const app = await http(t, store, { ownerPassword: password, env: {} })
+  await app.request('/api/login', { password })
+  const state = await app.request('/api/state')
+  assert.ok(state.providers.x.configured && state.paused)
+  for (const v of Object.values(credentials)) assert.ok(!JSON.stringify(state).includes(v))
+  const link = new URL((await app.request('/api/connect', { platform: 'x' })).link)
+  assert.equal(link.searchParams.get('client_id'), credentials.clientId)
+  assert.equal(link.searchParams.get('redirect_uri'), state.providers.x.callback)
+  assert.ok(!link.href.includes(credentials.clientSecret))
+  await app.request('/api/delivery', { enabled: true }, 409)
+  const x = store.connect('x', { id: '12', name: 'Example', handle: '@example' }, tokens())
+  await app.request('/api/x-app', { clientId: random(), clientSecret: random() }, 409)
+  const token = random()
+  store.grant('Agent', [x], token)
+  for (const path of ['/api/delivery', '/api/x-app'])
+    await app.request(path, {}, 403, { authorization: 'Bearer ' + token })
+  await app.request('/api/delivery', { enabled: true })
+  assert.equal((await app.request('/api/state')).paused, false)
+  await app.request('/api/delivery', { enabled: false })
+  assert.equal((await app.request('/api/state')).paused, true)
+  store.db.close()
+})
+
+test('operator overrides cannot be changed by local settings', async (t) => {
+  const store = new Store({ live: true })
+  const password = random()
+  const { request } = await http(t, store, {
+    ownerPassword: password,
+    paused: true,
+    env: { X_CLIENT_ID: random(), X_CLIENT_SECRET: random() },
+  })
+  await request('/api/login', { password })
+  const state = await request('/api/state')
+  assert.ok(state.deliveryLocked && state.paused && !state.canSetX)
+  await request('/api/x-app', { clientId: random(), clientSecret: random() }, 403)
+  await request('/api/delivery', { enabled: true }, 403)
   store.db.close()
 })

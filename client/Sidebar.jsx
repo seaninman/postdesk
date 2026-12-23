@@ -274,7 +274,7 @@ export function Sidebar({
       </footer>
       <div className="session">
         <span className={'dot ' + (state.live ? 'live' : '')} />
-        {state.live ? (state.paused ? 'Browser publishing' : 'API enabled') : 'Demo workspace'}
+        {state.live ? (state.paused ? 'API paused' : 'API enabled') : 'Demo workspace'}
         <div className="grow" />
         {icon(Settings2, 'Workspace settings', () => open('settings'))}
       </div>

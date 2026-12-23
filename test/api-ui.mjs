@@ -1,0 +1,128 @@
+// Real local server and Chromium. Both browser navigation and provider requests stay local.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright-core'
+import { createApp } from '../server/http.mjs'
+import { Store, random } from '../server/store.mjs'
+
+const folder = mkdtempSync(join(tmpdir(), 'postdesk-api-flow-'))
+const probe = createServer().listen(0, '127.0.0.1')
+await once(probe, 'listening')
+const port = probe.address().port
+await new Promise((resolve) => probe.close(resolve))
+const origin = 'http://127.0.0.1:' + port
+const store = new Store({ live: true })
+const browserId = store.addBrowser('Local', '@south_test')
+store.create({ targets: [{ accountId: browserId, posts: [{ text: 'Sample' }] }] })
+const ownerPassword = random()
+const sends = []
+const accessToken = random()
+let activeHandle = 'wrong_account'
+const providers = {
+  configured: (p) => p === 'x',
+  authorize: ({ redirectUri, state }) =>
+    redirectUri + '?state=' + encodeURIComponent(state) + '&code=fixture',
+  exchange: async () => ({
+    identity: { id: '300', handle: '@' + activeHandle, name: 'South' },
+    tokens: { accessToken, expiresAt: Date.now() + 3600000 },
+  }),
+  publish: async (data) => {
+    sends.push(data)
+    return { id: '345678', url: 'https://x.com/i/status/345678' }
+  },
+}
+const { server } = createApp({ origin, store, providers, ownerPassword, folder })
+server.listen(port, '127.0.0.1')
+await once(server, 'listening')
+let browser
+try {
+  const clip = join(folder, 'clip.mp4')
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'testsrc2=s=320x240:d=2',
+    '-c:v',
+    'libx264',
+    '-threads',
+    '1',
+    '-movflags',
+    '+faststart',
+    clip,
+  ])
+  const executablePath = [
+    process.env.CHROME_PATH,
+    chromium.executablePath(),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].find((x) => x && existsSync(x))
+  browser = await chromium.launch({ executablePath, headless: true })
+  const page = await browser.newPage({ viewport: { width: 1320, height: 920 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/*', (r) => {
+    if (new URL(r.request().url()).origin === origin) return r.continue()
+    errors.push('Unexpected external request')
+    return r.abort()
+  })
+  page.setDefaultTimeout(6000)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const click = (name) => button(name).click()
+  const dialog = page.locator('dialog[open]')
+  await page.goto(origin)
+  await page.getByLabel('Owner password').fill(ownerPassword)
+  await click('Sign in')
+  const connect = async () => {
+    await click('Connect @south_test to the X API')
+    await click('Continue to provider')
+  }
+  await connect()
+  await page.getByText(/Wrong X account/).waitFor()
+  assert.equal(store.accounts().length, 1)
+  activeHandle = 'south_test'
+  await connect()
+  await dialog.getByText(/@south_test · API/).waitFor()
+  await click('Review API delivery')
+  await click('Enable API delivery')
+  await click('Switch this draft to the API profile')
+  await dialog.getByText(/@south_test · API/).click()
+  await click('Apply destinations')
+  await click('Add video')
+  await dialog.locator('input[type=file]').setInputFiles(clip)
+  await dialog.locator('video').evaluate((v) => v.play())
+  await click('Attach video')
+  await page.locator('article video').waitFor()
+  await page.locator('article video').evaluate(async (v) => {
+    await v.play()
+    v.currentTime = 1
+  })
+  assert.equal(await button('Add image').count(), 0)
+  await click('Review & publish')
+  await dialog.getByText(/Public via API/).waitFor()
+  await dialog.locator('video').waitFor()
+  assert.equal(sends.length, 0)
+  await click('Approve & publish')
+  await page.getByText(/Published on/).waitFor()
+  assert.equal(sends.length, 1)
+  assert.equal(sends[0].tokens.accessToken, accessToken)
+  assert.equal(sends[0].images[0].mime, 'video/mp4')
+  assert.equal(sends[0].identity.handle, '@south_test')
+  assert.deepEqual(errors, [])
+  console.log(
+    'Passed wrong-account protection, OAuth profile selection, delivery opt-in, MP4 preview and simulated API publishing',
+  )
+} finally {
+  await browser?.close()
+  server.closeAllConnections()
+  server.close()
+  store.db.close()
+  rmSync(folder, { recursive: true, force: true })
+}

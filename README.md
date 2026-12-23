@@ -2,13 +2,13 @@
 
 Postdesk is a self-hosted editor for people managing several X accounts and a personal LinkedIn profile. Write a draft yourself or give each product's AI agent access to its own accounts. Review every post in one workspace.
 
-**Browser publishing is the default for X.** Postdesk opens the X composer with your text. You check the active account and click **Post** on X. This path needs no X developer app and makes no billable X API request, even for posts with links. Scheduling and LinkedIn use optional provider integrations.
+**X API is the default for new X profiles.** Authorize each handle once, then review and publish as that account even when Chrome is signed in to a different one. Schedule threads, attach photos or upload an MP4. API delivery starts paused. A manual browser option is available without developer credentials.
 
 ![Postdesk editor showing a sample draft, account destinations and feed preview](docs/workspace.png)
 
 ## Run locally
 
-Use Node.js 22.16 or newer and npm. Run these commands on a trusted computer.
+Use Node.js 22.16 or newer and npm. For MP4 support install FFmpeg with `ffprobe` on the server PATH. Run these commands on a trusted computer.
 
 ```sh
 git clone https://github.com/seaninman/postdesk.git
@@ -22,9 +22,21 @@ Open [127.0.0.1:4317](http://127.0.0.1:4317) and enter an owner password of at l
 
 For a separate sandbox with fictional accounts, run `npm run demo` instead of `npm start`. Demo mode simulates delivery, has no owner authentication and is intended only for local testing. See [setup and recovery](docs/operations.md) for configuration and storage.
 
-## Publish your first X draft
+## Publish through the X API
 
-1. Choose **Accounts → Add account**. Enter the display name and X handle for a product you manage. Select **Add X account**. Repeat for each product. Browser profiles are local labels. Adding one does not sign you in to X.
+1. Create one confidential OAuth 2.0 Web App with read and write access in the [X Developer Console](https://console.x.com/). Register the callback shown in **Workspace settings → X API setup**. The default is `http://127.0.0.1:4317/oauth/x/callback`.
+2. Save the OAuth client ID and client secret in that settings screen. Postdesk encrypts the pair locally. Review [X pricing](https://docs.x.com/x-api/getting-started/pricing) and set spending limits before authorization. Account lookups can incur charges.
+3. Select **Accounts → Add account → X API → Continue to provider**. Check the handle on X and authorize it. Repeat for each product using the same app.
+4. Select **Workspace settings → API delivery → Enable API delivery** when ready. This applies to all connected providers. A server override may lock this control.
+5. Select the API profile and choose **New draft**. Attach up to four JPEG or PNG images, or one MP4 per X post. Use **Review & publish** or **Schedule**. Verify the author, content, audience and media before approving delivery.
+
+![X account setup with API publishing selected and browser publishing available](docs/accounts.png)
+
+**Upgrading a browser profile?** Use the **Connect** link in its draft to check the handle during authorization. The API profile has a separate ID. Use **Choose destinations** to move an existing draft to the matching API profile. Review agent permissions separately. Browser drafts and grants do not migrate automatically.
+
+## Publish manually in the browser
+
+1. Choose **Accounts → Add account → Browser**. Enter the display name and X handle for a product you manage. Select **Add X account**. Repeat for each product. Browser profiles are local labels. Adding one does not sign you in to X.
 2. Choose **New draft** and select the intended profile. Write the post or open an agent's draft. Review the text, links, attachments and destination.
 3. Choose **Review & publish**, then **Publish to X**. **Check the active handle on X before posting.** Postdesk cannot switch X accounts for you. If the handle differs, switch to the intended account and recheck the draft.
 4. Finish any thread, attachments, image descriptions or disclosures in X. For a quote, choose **Open original on X**, select **Quote** and paste the text. Click **Post** there.
@@ -43,21 +55,19 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 | Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                              |
 | Publish to LinkedIn or cross-post                    | Connect a personal LinkedIn profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
 
-![Add account dialog showing the default browser option and optional X API connection](docs/accounts.png)
-
 **API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval for each scheduled or immediate delivery. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
 
 ## Give an agent a writing assignment
 
 Open **Agents**, create a writer, and grant only the accounts it needs. The server saves its key in a private file. Give the agent access to that file alone. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
 
-A writer can create drafts, upload images, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start the browser handoff or approve an API send.
+A writer can create drafts, upload media, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start the browser handoff or approve an API send.
 
 ## Scope
 
-Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images per entry. **Plan** shows the weekly calendar. **Analyze** summarizes local delivery records. It does not fetch engagement metrics. Previews approximate the destination feed.
+Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images (5 MB each) or one X video per entry. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 100 MB. **Plan** shows the weekly calendar. **Analyze** summarizes local delivery records. It does not fetch engagement metrics. Previews approximate the destination feed.
 
-Video, LinkedIn organization pages and multi-tenant hosting are outside the current scope. The project is independent of X, LinkedIn and Typefully.
+LinkedIn videos, organization pages and multi-tenant hosting are outside the current scope. The project is independent of X, LinkedIn and Typefully.
 
 ## Contribute
 

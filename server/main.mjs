@@ -48,15 +48,12 @@ const store = new Store({
   replies: env.X_REPLIES_ENABLED === 'true',
 })
 await seed(store)
-const paused = live && env.POSTDESK_PAUSED !== 'false'
-const { server, tick } = createApp({ store, folder, origin, ownerPassword, paused })
+const paused = env.POSTDESK_PAUSED ? live && env.POSTDESK_PAUSED !== 'false' : undefined
+const { server, tick, isPaused } = createApp({ store, folder, origin, ownerPassword, paused })
 server.on('close', () => lock.close())
 server.listen(port, '127.0.0.1', () => {
   console.log(
-    'Postdesk ' +
-      (live ? (paused ? 'BROWSER · API PAUSED' : 'BROWSER · API ENABLED') : 'SIMULATION') +
-      ' ' +
-      origin,
+    'Postdesk ' + (live ? (isPaused() ? 'API PAUSED' : 'API ENABLED') : 'SIMULATION') + ' ' + origin,
   )
   const run = () => tick().catch(() => console.error('Delivery paused. Check the local database.'))
   run()

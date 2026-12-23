@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   ImagePlus,
+  Video,
   Eye,
   EyeOff,
   Check,
@@ -26,7 +27,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import parseTweet from 'twitter-text/dist/esm/parseTweet'
-import { acct, Avatar, Mark, AutoText, icon, PostImages, Preview, Reference, fmt } from './kit'
+import { acct, Avatar, Mark, AutoText, icon, hasVideo, PostMedia, Preview, Reference, fmt } from './kit'
 
 export function Editor({
   state,
@@ -51,6 +52,14 @@ export function Editor({
     draft = d.status === 'draft'
   const browser = state.live && x && d.targets.length === 1
   const browserOnly = browser && a.method === 'browser'
+  const apiProfile =
+    browserOnly &&
+    state.accounts.find(
+      (row) =>
+        row.platform === 'x' &&
+        row.method === 'api' &&
+        row.handle.toLowerCase() === a.handle.toLowerCase(),
+    )
   const modTarget = (changes) =>
     update({ targets: d.targets.map((item) => (item === t ? { ...item, ...changes } : item)) })
   const modPost = (index, changes) =>
@@ -97,7 +106,7 @@ export function Editor({
                   Schedule
                 </button>
               )}
-              <button className="btn primary" onClick={() => open(browser ? 'handoff' : 'review')}>
+              <button className="btn primary" onClick={() => open(browserOnly ? 'handoff' : 'review')}>
                 <span>
                   Review<span className="reviewText"> &amp; publish</span>
                 </span>
@@ -142,8 +151,8 @@ export function Editor({
                 <div className="veil" onClick={() => setMenu(false)} />
                 <div className="pop" onClick={() => setMenu(false)}>
                   {draft && browser && !browserOnly && (
-                    <button onClick={() => open('review')}>
-                      <ExternalLink size={15} /> Publish via API
+                    <button onClick={() => open('handoff')}>
+                      <ExternalLink size={15} /> Finish in browser
                     </button>
                   )}
                   <button onClick={duplicate}>
@@ -248,6 +257,17 @@ export function Editor({
                   className: 'icon choose',
                 })}
             </div>
+            {draft && browserOnly && (
+              <button
+                className="apiSwitch"
+                onClick={() => (apiProfile ? open('destinations') : open('connect', { browserId: a.id }))}
+              >
+                {apiProfile
+                  ? 'Switch this draft to the API profile'
+                  : 'Connect ' + a.handle + ' to the X API'}
+                <ArrowRight size={14} />
+              </button>
+            )}
             {t.posts.map((p, i) => {
               const count = x ? parseTweet(p.text).weightedLength : p.text.length,
                 max = x ? 280 : 3000
@@ -274,7 +294,7 @@ export function Editor({
                       change={(text) => modPost(i, { text })}
                       disabled={!draft}
                     />
-                    <PostImages
+                    <PostMedia
                       state={state}
                       post={p}
                       remove={
@@ -285,7 +305,10 @@ export function Editor({
                     />
                     {draft && (
                       <div className="tools">
-                        {p.mediaIds.length < 4 && icon(ImagePlus, 'Add image', () => open('media', i))}
+                        {p.mediaIds.length < 4 &&
+                          !hasVideo(state, p) &&
+                          icon(ImagePlus, 'Add image', () => open('media', i))}
+                        {x && !p.mediaIds.length && icon(Video, 'Add video', () => open('video', i))}
                         {x &&
                           i === 0 &&
                           icon(MessageSquareReply, 'Reply, quote or add disclosures', () =>
@@ -346,7 +369,7 @@ export function Editor({
             <Preview state={state} t={t} mobile={mobile} />
           </div>
           <div className="previewnote">
-            {browser
+            {browserOnly || d.status === 'manual'
               ? 'Finish posting in X'
               : state.live
                 ? state.paused

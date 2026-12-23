@@ -81,7 +81,14 @@ function App() {
     const connection = new URLSearchParams(location.search).get('connection')
     if (connection) {
       history.replaceState({}, '', '/')
-      notify(connection === 'success' ? 'Account connected' : 'Connection ' + connection)
+      notify(
+        connection === 'success'
+          ? 'Account connected'
+          : connection === 'mismatch'
+            ? 'Wrong X account. No profile added. Check the handle and reconnect.'
+            : 'Connection ' + connection,
+      )
+      if (connection === 'success') dialog({ kind: 'accounts' })
     }
     const before = (e) => {
       if (pending.current || flight.current) {
@@ -293,8 +300,8 @@ function App() {
             <h2>{setup ? 'Set up Postdesk' : 'Sign in to Postdesk'}</h2>
             {setup && (
               <p>
-                Choose a private password with at least 20 characters. You can add X profiles without API
-                credentials.
+                Choose a private password with at least 20 characters. You’ll connect each account
+                separately.
               </p>
             )}
           </div>
@@ -402,10 +409,7 @@ function App() {
                       : 'Start a new draft'}
             </h2>
             {!state.accounts.length && (
-              <p>
-                Add an X handle to start writing. When you’re ready, review your draft here and finish
-                posting in X.
-              </p>
+              <p>Connect an X or LinkedIn account to write, review and schedule posts.</p>
             )}
             <button className="btn primary" onClick={() => newDraft()}>
               <Plus size={16} />

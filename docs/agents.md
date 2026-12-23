@@ -1,6 +1,6 @@
 # Connect an agent
 
-Each key identifies one writer. An agent can prepare drafts and suggest dates, inspect its own queue, upload images, and edit its own unapproved drafts. An owner reviews the final text, media, destinations, disclosures and time in Postdesk. An agent never needs an X password, browser session or provider token. Browser posting requires a person to click **Post** on X. API delivery requires owner approval.
+Each key identifies one writer. An agent can prepare drafts and suggest dates, inspect its own queue, upload media, and edit its own unapproved drafts. An owner reviews the final text, media, destinations, disclosures and time in Postdesk. An agent never needs an X password, browser session or provider token. Browser posting requires a person to click **Post** on X. API delivery requires owner approval.
 
 ## Grant access
 
@@ -45,20 +45,26 @@ For example, ask a writer to list its granted accounts, verify the destination h
 
 ## REST
 
-Use `Authorization: Bearer <agent key>` on every request. Send JSON with `Content-Type: application/json` for writes. Use the Postdesk origin, never a third-party API URL. This interface implements a subset of the [Typefully v2 draft format](https://typefully.com/docs/api) with local IDs and explicit owner review. Existing vendor credentials and social-set IDs do not transfer.
+Use `Authorization: Bearer <agent key>` on every request. Send JSON with `Content-Type: application/json` for writes except binary MP4 uploads. Use the Postdesk origin, never a third-party API URL. This interface implements a subset of the [Typefully v2 draft format](https://typefully.com/docs/api) with local IDs and explicit owner review. Existing vendor credentials and social-set IDs do not transfer.
 
-| Request                                        | Result                                                                       |
-| ---------------------------------------------- | ---------------------------------------------------------------------------- |
-| `GET /v2/social-sets`                          | Granted accounts. Each account has its own local social-set ID.              |
-| `GET /v2/social-sets/{id}`                     | Name, handle, platform, method and ID for one granted account                |
-| `POST /v2/social-sets/{id}/drafts`             | Create a draft. Supply a stable `Idempotency-Key` header for safe retries.   |
-| `GET /v2/social-sets/{id}/drafts`              | This writer’s drafts targeting this account, optionally filtered by `status` |
-| `GET /v2/social-sets/{id}/drafts/{draft_id}`   | Current draft and version                                                    |
-| `PATCH /v2/social-sets/{id}/drafts/{draft_id}` | Update an unapproved draft with its current version                          |
-| `GET /v2/social-sets/{id}/queue`               | This writer’s planned and scheduled items, grouped by UTC date               |
-| `POST /v2/media`                               | Upload one JPEG or PNG. Use the returned `id` in posts from this writer.     |
+| Request                                        | Result                                                                            |
+| ---------------------------------------------- | --------------------------------------------------------------------------------- |
+| `GET /v2/social-sets`                          | Granted accounts. Each account has its own local social-set ID.                   |
+| `GET /v2/social-sets/{id}`                     | Name, handle, platform, method and ID for one granted account                     |
+| `POST /v2/social-sets/{id}/drafts`             | Create a draft. Supply a stable `Idempotency-Key` header for safe retries.        |
+| `GET /v2/social-sets/{id}/drafts`              | This writer’s drafts targeting this account, optionally filtered by `status`      |
+| `GET /v2/social-sets/{id}/drafts/{draft_id}`   | Current draft and version                                                         |
+| `PATCH /v2/social-sets/{id}/drafts/{draft_id}` | Update an unapproved draft with its current version                               |
+| `GET /v2/social-sets/{id}/queue`               | This writer’s planned and scheduled items, grouped by UTC date                    |
+| `POST /v2/media`                               | Upload one JPEG, PNG or X video. Use the returned `id` in posts from this writer. |
 
 Use `limit` from 1 to 50 and a nonnegative `offset` for account and draft lists. Defaults are 10 and 0. Lists include `results`, `count`, `limit`, `offset`, and relative `next` and `previous` links. Queue filters are inclusive `start_date` and `end_date` in `YYYY-MM-DD` format. The queue returns occupied items only. A user with account access may have other schedules invisible to this writer.
+
+### Upload an X video
+
+Use REST for video to keep large files out of model prompts. Send a binary `POST /v2/media` with the writer authorization header and `Content-Type: video/mp4`. Read the bytes directly from the file. Use the returned numeric `id` as the only member of `media_ids` for that X post. MCP drafts can reference the ID when using the same writer key. A writer needs an X grant. Only one video can upload at a time.
+
+Use an H.264 MP4 with optional AAC audio, up to 100,000,000 bytes and 0.5 seconds to 20 minutes. The file retains embedded metadata. Remove sensitive metadata before upload. The LinkedIn version of a combined draft may have its own images.
 
 ### Browser draft
 

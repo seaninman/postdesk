@@ -1,6 +1,6 @@
 {
   "name": "postdesk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,7 +10,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/main.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:ui": "node test/ui.mjs && node test/handoff.mjs",
+    "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs",
     "mcp": "node server/mcp.mjs",
     "demo": "node server/demo.mjs",
     "screenshots": "node scripts/screenshots.mjs"

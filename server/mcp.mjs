@@ -34,7 +34,7 @@ export function apiOrigin(raw = 'http://127.0.0.1:4317') {
 const failures = {
   400: 'Check the request body.',
   401: 'Check the agent key or ask the owner about revocation.',
-  403: 'Check account grants and image ownership. Agents cannot publish.',
+  403: 'Check account grants and attachment ownership. Agents cannot publish.',
   404: 'Draft or account unavailable.',
   409: 'Check the current version, status, and idempotency key before retrying.',
   413: 'Reduce the request size.',
@@ -48,7 +48,7 @@ function result(text, isError = false) {
 
 export function makeMcp({ token, origin, fetchImpl = fetch }) {
   const base = apiOrigin(origin)
-  const mcp = new McpServer({ name: 'postdesk', version: '0.2.0' })
+  const mcp = new McpServer({ name: 'postdesk', version: '0.3.0' })
   async function request(path, { method = 'GET', query = {}, body, key } = {}) {
     const url = new URL(path, base)
     for (const [name, value] of Object.entries(query)) {

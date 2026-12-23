@@ -86,7 +86,7 @@ function readTargets(input, primary, accounts) {
         const media = (media_ids ?? []).map(Number)
         if (media.some((n) => !Number.isSafeInteger(n)) || new Set(media).size !== media.length)
           fail(422, 'Provide unique valid media IDs.')
-        if (!text.trim() && !media.length) fail(422, 'Add text or an image to every post.')
+        if (!text.trim() && !media.length) fail(422, 'Add text or media to every post.')
         return { text, mediaIds: media }
       })
       if (p !== 'x') return { accountId, posts }

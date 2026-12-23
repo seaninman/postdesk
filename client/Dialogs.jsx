@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
-import { api, acct, Avatar, Mark, fmt, Modal, PostImages, Reference, empty } from './kit'
+import { api, acct, Avatar, Mark, fmt, Modal, hasVideo, PostMedia, Reference, empty } from './kit'
 import { DeliveryChoice } from './Handoff'
 const titles = {
   scope: 'Switch account',
   accounts: 'Accounts',
   connect: 'Add account',
+  xapp: 'X API setup',
+  delivery: 'API delivery',
   agents: 'Agents',
   grant: 'New agent',
   revoke: 'Revoke access?',
@@ -32,6 +34,124 @@ function imageData(file) {
     reader.readAsDataURL(file)
   })
 }
+function VideoDialog({ close, attach }) {
+  const [selection, select] = useState(null)
+  const [duration, setDuration] = useState(null)
+  const [error, fail] = useState('')
+  const [progress, report] = useState(null)
+  const request = useRef(null)
+  const busy = progress !== null
+  const invalidDuration =
+    duration !== null && (!Number.isFinite(duration) || duration < 0.5 || duration > 1200)
+  useEffect(
+    () => () => {
+      if (selection) URL.revokeObjectURL(selection.url)
+    },
+    [selection],
+  )
+  useEffect(() => () => request.current?.abort(), [])
+
+  function choose(file) {
+    fail('')
+    setDuration(null)
+    select(null)
+    if (!file) return
+    if (
+      !file.size ||
+      file.size > 100_000_000 ||
+      (file.type !== 'video/mp4' && !/\.mp4$/i.test(file.name))
+    ) {
+      fail('Choose an MP4 video up to 100 MB.')
+      return
+    }
+    select({ file, url: URL.createObjectURL(file) })
+  }
+  function submit() {
+    if (busy || !selection || invalidDuration) return
+    fail('')
+    report(0)
+    // Send the file directly. Converting large videos to base64 would duplicate them in memory.
+    const xhr = new XMLHttpRequest()
+    request.current = xhr
+    xhr.open('POST', '/api/media')
+    xhr.setRequestHeader('x-postdesk', 'owner')
+    xhr.setRequestHeader('Content-Type', 'video/mp4')
+    xhr.responseType = 'json'
+    xhr.timeout = 300000
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) report(Math.floor((event.loaded / event.total) * 100))
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300 && xhr.response?.mime === 'video/mp4') {
+        attach(xhr.response)
+      } else {
+        fail(xhr.response?.error || 'Upload failed. Check your MP4 settings and try again.')
+        report(null)
+      }
+    }
+    xhr.onerror = xhr.ontimeout = () => {
+      fail('Upload interrupted. Check your connection and try again.')
+      report(null)
+    }
+    xhr.send(selection.file)
+  }
+  return (
+    <Modal title="Add video" close={close}>
+      <label>
+        MP4 video for X
+        <input
+          type="file"
+          accept="video/mp4,.mp4"
+          disabled={busy}
+          onChange={(e) => choose(e.target.files[0])}
+        />
+      </label>
+      <small className="videolimits">
+        Up to 100 MB · 0.5 seconds to 20 minutes
+        <br />
+        H.264 video with optional AAC audio
+      </small>
+      {selection && (
+        <video
+          className="upload"
+          key={selection.url}
+          aria-label="Video preview"
+          controls
+          playsInline
+          preload="metadata"
+          src={selection.url}
+          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+          onError={() => fail('Preview unavailable. Check that your video uses H.264 in an MP4 file.')}
+        />
+      )}
+      {(invalidDuration || error) && (
+        <div className="red note" role="alert">
+          {invalidDuration ? 'Choose a video between 0.5 seconds and 20 minutes long.' : error}
+        </div>
+      )}
+      {busy && (
+        <div className="row uploadprogress" role="status">
+          <progress aria-label="Upload progress" className="grow" value={progress} max={100} />
+          {progress === 100 ? 'Checking video…' : progress + '%'}
+        </div>
+      )}
+      <button
+        type="button"
+        className="btn primary full"
+        disabled={!selection || busy || invalidDuration}
+        onClick={submit}
+      >
+        {busy ? 'Uploading…' : 'Attach video'}
+      </button>
+      {busy && (
+        <button type="button" className="btn full" onClick={close}>
+          Cancel upload
+        </button>
+      )}
+    </Modal>
+  )
+}
+
 export function Dialogs({
   modal,
   state,
@@ -54,7 +174,8 @@ export function Dialogs({
   const a = acct(state, accountId) || state.accounts[0]
   const [ids, setIds] = useState(kind === 'destinations' ? d.targets.map((t) => t.accountId) : [])
   const [platform, network] = useState(value?.platform || 'x')
-  const [xMethod, setXMethod] = useState('browser')
+  const [xMethod, setXMethod] = useState('api')
+  const browserProfile = acct(state, value?.browserId)
   const method = platform === 'x' ? xMethod : 'api'
   const usesApi = state.live && method === 'api'
   const mixed = ids.length > 1 && ids.some((id) => acct(state, id)?.method === 'browser')
@@ -105,6 +226,13 @@ export function Dialogs({
       {busy ? 'Working…' : text}
     </button>
   )
+  const attach = (result) => {
+    modify({
+      posts: t.posts.map((p, i) => (i === value ? { ...p, mediaIds: [...p.mediaIds, result.id] } : p)),
+    })
+    refetch(result)
+    close()
+  }
   const accountRow = (a, click, checked = false, showCheck = false) => (
     <button type="button" key={a.id} className={'accountrow ' + (checked ? 'blue' : '')} onClick={click}>
       <Avatar a={a} size={35} badge />
@@ -127,6 +255,7 @@ export function Dialogs({
   const restricted = d?.targets.some(
     (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !state.replies)),
   )
+  if (kind === 'video') return <VideoDialog close={close} attach={attach} />
   return (
     <Modal
       title={schedule && confirm ? 'Review schedule' : titles[kind]}
@@ -146,7 +275,7 @@ export function Dialogs({
           {kind === 'accounts' && (
             <p>
               {state.live
-                ? 'Browser profiles open X with your current login. API profiles use a separate provider authorization.'
+                ? 'API profiles publish as the authorized account, regardless of which account is active in Chrome. Browser profiles require a final click on X.'
                 : 'These are local sample profiles. Add another to try out separate product accounts.'}
             </p>
           )}
@@ -162,6 +291,14 @@ export function Dialogs({
             <Plus size={16} />
             Add account
           </button>
+          {kind === 'accounts' &&
+            state.live &&
+            state.paused &&
+            accounts.some((a) => a.method === 'api') && (
+              <button className="btn secondary full" onClick={() => open('delivery')}>
+                Review API delivery
+              </button>
+            )}
           {kind === 'accounts' && state.live && (
             <small>
               Use Add account to renew an existing profile. Remove provider access in the provider’s app
@@ -176,7 +313,12 @@ export function Dialogs({
             e.preventDefault()
             const body = Object.fromEntries(new FormData(e.currentTarget))
             run(async () => {
-              const result = await api('/api/connect', { ...body, platform, method })
+              const result = await api('/api/connect', {
+                ...body,
+                platform,
+                method,
+                browserId: platform === 'x' && usesApi ? browserProfile?.id : undefined,
+              })
               if (result.link) {
                 location.assign(result.link)
                 return
@@ -203,12 +345,25 @@ export function Dialogs({
           {state.live && platform === 'x' && <DeliveryChoice method={xMethod} select={setXMethod} />}
           {usesApi ? (
             <>
-              <p>
-                {state.providers[platform].configured
-                  ? 'Verify the account shown on the consent screen before authorizing.'
-                  : 'Configure the provider credentials and restart Postdesk first.'}
-              </p>
-              <code>{state.providers[platform].callback}</code>
+              {platform === 'x' && browserProfile && (
+                <div className="note">
+                  Authorize {browserProfile.handle}. This creates a separate API profile. Your browser
+                  drafts and agent permissions stay unchanged.
+                </div>
+              )}
+              {state.providers[platform].configured ? (
+                <p>
+                  Verify the handle on the consent screen. Connecting an account can incur API lookup
+                  charges.
+                </p>
+              ) : platform === 'x' && state.canSetX ? (
+                <button type="button" className="btn secondary full" onClick={() => open('xapp', value)}>
+                  Set up X API
+                </button>
+              ) : (
+                <p>Configure the provider credentials on the server and restart Postdesk.</p>
+              )}
+              {platform === 'linkedin' && <code>{state.providers[platform].callback}</code>}
             </>
           ) : (
             <>
@@ -232,6 +387,102 @@ export function Dialogs({
             {usesApi ? 'Continue to provider' : state.live ? 'Add X account' : 'Add demo profile'}
           </button>
         </form>
+      )}
+      {kind === 'xapp' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const data = new FormData(e.currentTarget)
+            run(async () => {
+              await api('/api/x-app', {
+                clientId: data.get('id').trim(),
+                clientSecret: data.get('secret').trim(),
+              })
+              await reload()
+              open('connect', value)
+              notify('X app saved. Authorize each profile separately.')
+            })
+          }}
+        >
+          <p>
+            Use one OAuth 2.0 Web App with read and write access for all your X profiles. Register this
+            exact callback in the{' '}
+            <a className="blue" href="https://console.x.com/" target="_blank" rel="noreferrer">
+              X Developer Console
+            </a>
+            .
+          </p>
+          <code>{state.providers.x.callback}</code>
+          {state.canSetX ? (
+            <>
+              <label>
+                Client ID
+                <input name="id" required maxLength={2048} autoComplete="off" spellCheck="false" />
+              </label>
+              <label>
+                Client secret
+                <input
+                  type="password"
+                  name="secret"
+                  required
+                  maxLength={2048}
+                  autoComplete="new-password"
+                />
+              </label>
+              <p>
+                Postdesk encrypts these credentials locally. Saving them makes no requests to X. Set a
+                spending limit in X before connecting.
+              </p>
+              <button disabled={busy} className="btn primary full">
+                Save X app
+              </button>
+            </>
+          ) : (
+            <p>Your server manages the X app credentials. Change them in the server environment.</p>
+          )}
+        </form>
+      )}
+      {kind === 'delivery' && (
+        <>
+          <div className="note">
+            {state.paused ? 'API delivery is paused' : 'API delivery is enabled'}
+          </div>
+          {state.deliveryLocked ? (
+            <p>
+              The server controls delivery through POSTDESK_PAUSED. Remove that override and restart to
+              use this setting.
+            </p>
+          ) : state.paused ? (
+            <>
+              <p>
+                Enable direct publishing and scheduling for connected profiles in this workspace. You must
+                approve each post. X charges for API use.
+              </p>
+              <p>
+                Check your provider spending limits first. You can pause future delivery here at any time.
+              </p>
+              {action('Enable API delivery', async () => {
+                await api('/api/delivery', { enabled: true })
+                await reload()
+                close()
+                notify('API delivery enabled')
+              })}
+            </>
+          ) : (
+            <>
+              <p>
+                Pause new API sends across all profiles. A delivery in progress can finish. Cancel pending
+                schedules before re-enabling delivery.
+              </p>
+              {action('Pause API delivery', async () => {
+                await api('/api/delivery', { enabled: false })
+                await reload()
+                close()
+                notify('API delivery paused')
+              })}
+            </>
+          )}
+        </>
       )}
       {kind === 'agents' && (
         <>
@@ -407,13 +658,7 @@ export function Dialogs({
                 base64: pic.split(',')[1],
                 alt: document.querySelector('#alternative').value,
               })
-              modify({
-                posts: t.posts.map((p, i) =>
-                  i === value ? { ...p, mediaIds: [...p.mediaIds, result.id] } : p,
-                ),
-              })
-              refetch(result)
-              close()
+              attach(result)
             },
             !file,
           )}
@@ -570,12 +815,16 @@ export function Dialogs({
                         : ''}
                     </small>
                     <div className="copy">{p.text}</div>
-                    <PostImages post={p} state={state} />
-                    {p.mediaIds.map((id) => (
-                      <small key={id}>
-                        Alt text · {state.media.find((m) => m.id === id)?.alt || 'None'}
-                      </small>
-                    ))}
+                    <PostMedia post={p} state={state} />
+                    {hasVideo(state, p) ? (
+                      <small>MP4 video</small>
+                    ) : (
+                      p.mediaIds.map((id) => (
+                        <small key={id}>
+                          Alt text · {state.media.find((m) => m.id === id)?.alt || 'None'}
+                        </small>
+                      ))
+                    )}
                   </div>
                 ))}
                 {tg.madeWithAi && <small>Made with AI</small>}
@@ -585,7 +834,7 @@ export function Dialogs({
           })}
           {state.paused && (
             <div className="note warn">
-              Delivery is paused. The operator must enable publishing before approval.
+              Delivery is paused. Open Workspace settings → API delivery before approval.
             </div>
           )}
           {restricted && (
@@ -653,12 +902,15 @@ export function Dialogs({
           <div className="note">
             {state.live
               ? state.paused
-                ? 'Browser posting available · API delivery paused'
-                : 'Browser posting available · API delivery enabled'
+                ? 'API delivery paused'
+                : 'API delivery enabled'
               : 'Demo mode · No external publishing'}
           </div>
           <p>Workspace time zone · {state.zone}</p>
-          {['accounts', 'agents', 'slots'].map((k) => (
+          {(state.live
+            ? ['xapp', 'delivery', 'accounts', 'agents', 'slots']
+            : ['accounts', 'agents', 'slots']
+          ).map((k) => (
             <button key={k} className="accountrow" onClick={() => open(k)}>
               {titles[k]}
               <div className="grow" />

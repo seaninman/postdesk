@@ -9,7 +9,7 @@ import {
   KeyRound,
   LockKeyhole,
 } from 'lucide-react'
-import { acct, Avatar, Mark, Modal, Reference, PostImages, api } from './kit'
+import { acct, Avatar, Mark, Modal, Reference, PostMedia, api } from './kit'
 
 // X selects the signed-in account. "via" only appends an attribution to the text.
 export function intent(target) {
@@ -25,23 +25,23 @@ export function DeliveryChoice({ method, select }) {
     <div className="choices" role="group" aria-label="X publishing method">
       {[
         [
-          'browser',
-          Globe,
-          'Browser',
-          'Finish in X with your signed-in account. No API key or posting fee.',
-        ],
-        [
           'api',
           KeyRound,
           'X API',
           'Connect with OAuth to schedule or publish directly. X charges may apply.',
+        ],
+        [
+          'browser',
+          Globe,
+          'Browser',
+          'Finish in X with your signed-in account. No API key or posting fee.',
         ],
       ].map(([key, I, name, description]) => (
         <button type="button" key={key} aria-pressed={method === key} onClick={() => select(key)}>
           <I size={17} />
           <span className="grow">
             <strong>{name}</strong>
-            {key === 'browser' && <span className="pill">Default</span>}
+            {key === 'api' && <span className="pill">Default</span>}
             <small>{description}</small>
           </span>
           <span className="radio" />
@@ -187,7 +187,7 @@ export function Handoff({ state, d, close, change, onFreeze }) {
                 Only the first post can be prefilled. Copy the rest into the thread on X before posting.
               </p>
             )}
-            {media && <p>Download and attach each image on X. Transfer its alt text separately.</p>}
+            {media && <p>Download and attach each file on X. Copy any image descriptions separately.</p>}
             {t.paidPartnership && <p>Set the paid partnership disclosure on X.</p>}
             {t.madeWithAi && <p>Set the AI disclosure on X.</p>}
           </div>
@@ -201,28 +201,23 @@ export function Handoff({ state, d, close, change, onFreeze }) {
               {post.text && <Clip text={post.text} caption="Copy text" />}
             </div>
             <div className="copy">{post.text}</div>
-            <PostImages state={state} post={post} />
+            <PostMedia state={state} post={post} />
             {post.mediaIds.map((id, j) => {
               const m = state.media.find((m) => m.id === id)
+              const video = m?.mime === 'video/mp4'
+              const filename = video
+                ? 'video.mp4'
+                : 'image-' + (j + 1) + (m?.mime === 'image/png' ? '.png' : '.jpg')
               return (
                 <div key={id} className="assetline">
                   <div className="row">
-                    <a
-                      download={
-                        'post-' +
-                        (i + 1) +
-                        '-image-' +
-                        (j + 1) +
-                        (m?.mime === 'image/png' ? '.png' : '.jpg')
-                      }
-                      href={'/api/media/' + id}
-                    >
-                      <Download size={13} /> Image {j + 1}
+                    <a download={'post-' + (i + 1) + '-' + filename} href={'/api/media/' + id}>
+                      <Download size={13} /> {video ? 'Download video' : 'Image ' + (j + 1)}
                     </a>
                     <div className="grow" />
                     {m?.alt && <Clip text={m.alt} caption="Copy alt text" />}
                   </div>
-                  <small>{m?.alt || 'No alt text'}</small>
+                  {!video && <small>{m?.alt || 'No alt text'}</small>}
                 </div>
               )
             })}

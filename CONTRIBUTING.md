@@ -13,7 +13,7 @@ npm test
 npm run test:ui
 ```
 
-The UI check needs Chrome or Chromium. Set `CHROME_PATH` to the executable if automatic discovery fails. The tests use temporary data, synthetic accounts and simulated provider responses. Keep them independent of real provider credentials and public posts.
+The UI check needs Chrome with H.264 playback and FFmpeg with libx264 and ffprobe on PATH. Set `CHROME_PATH` to the executable if automatic discovery fails. The tests use temporary data, synthetic accounts and simulated provider responses. Keep them independent of real provider credentials and public posts.
 
 For interactive testing, run `npm run demo`. After building, run `npm run screenshots` to refresh the README images using fictional data. Rebuild the client after frontend changes and restart the server after backend changes. To test the first-run experience, use an isolated directory for `DATA_DIR` with API delivery paused. Keep all testing local. Use the installed Prettier version to format files you change.
 
