@@ -1,0 +1,397 @@
+.insights,
+.insForm {
+  font-variant-numeric: tabular-nums;
+}
+.insights .orgbody {
+  padding: 0 clamp(16px, 3vw, 48px) 60px;
+}
+.insInner {
+  max-width: 1150px;
+  margin: auto;
+}
+.insTabs {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 28px;
+}
+.insTabs button {
+  color: var(--soft);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  padding: 18px 0 13px;
+  font-size: 13px;
+}
+.insTabs button[aria-pressed='true'] {
+  color: var(--blue);
+  border-color: currentColor;
+}
+.insRow,
+.insSync > div,
+.insChoice,
+.insTimes h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.insInner p,
+.insForm p,
+.insTimes span,
+.insTable small,
+.insSync > div,
+.insPlot .insRow {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--soft);
+}
+.insInner p[role='alert'],
+.insForm p[role='alert'] {
+  color: #b7253a;
+}
+.insInner h1 {
+  font-size: 27px;
+  letter-spacing: -0.04em;
+}
+.insInner h2 {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+}
+.insRow :is(h1, h2, select:first-child),
+.insSync strong,
+.insChoice input {
+  margin-right: auto;
+}
+.insRow :is(input, select) {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+.insRow select {
+  font-weight: 520;
+}
+.insRow input {
+  max-width: 160px;
+}
+.insHeading {
+  margin-bottom: 20px;
+}
+.insChart,
+.insEmpty,
+.insTimes,
+.insSync {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  overflow: hidden;
+  box-shadow: 0 2px 5px #1b222e03;
+}
+.insMetrics,
+.insDetails {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.insDetails {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  padding: 10px;
+}
+.insChart button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 18px clamp(12px, 1.7vw, 26px);
+  color: var(--soft);
+  font-size: 13px;
+}
+.insMetrics button {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.insMetrics button + button {
+  border-left: 1px solid var(--line);
+}
+.insDetails button {
+  padding: 11px;
+  font-size: 12px;
+}
+.insChart button[aria-pressed='true'] {
+  background: var(--wash);
+  color: var(--blue);
+}
+.insMetrics button[aria-pressed='true'] {
+  box-shadow: inset 0 3px var(--blue);
+}
+.insChart b {
+  color: var(--ink);
+  font-size: clamp(20px, 2vw, 30px);
+  font-weight: 630;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.insDetails b {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.insPlot {
+  padding: 20px;
+}
+.insPlot strong,
+.insSync strong {
+  color: var(--ink);
+}
+.insPlot p,
+.insInner .insNote {
+  font-size: 12px;
+  margin-top: 14px;
+}
+.insGraph,
+.insDates {
+  margin-left: 52px;
+  display: flex;
+  position: relative;
+}
+.insGraph {
+  height: 180px;
+  margin-top: 26px;
+  cursor: crosshair;
+}
+.insDates {
+  justify-content: space-between;
+  margin-top: 11px;
+}
+.insDates,
+.insGuide span {
+  font-size: 11px;
+  color: var(--soft);
+}
+.insGuide {
+  position: absolute;
+  border-top: 1px dashed var(--line);
+  width: 100%;
+}
+.insGuide span {
+  position: absolute;
+  right: calc(100% + 8px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+}
+.insBar {
+  flex: 1;
+  position: relative;
+}
+.insBar i {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 78%;
+  max-width: 46px;
+  min-height: 2px;
+  background: #91acfa;
+  border-radius: 4px 4px 1px 1px;
+}
+.insBar[data-current='true'] {
+  background: #305ff408;
+}
+.insBar[data-current='true'] i {
+  background: var(--blue);
+}
+.insEmpty,
+.insNoSamples {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+  padding: 48px 20px;
+  color: var(--soft);
+  min-height: 220px;
+}
+.insEmpty p {
+  max-width: 430px;
+}
+.insEmpty h2 {
+  color: var(--ink);
+}
+.insEmpty svg {
+  color: var(--blue);
+}
+.insTimes,
+.insSync {
+  padding: 20px;
+  margin-top: 26px;
+}
+.insTimes p,
+.insSync p {
+  margin-top: 8px;
+}
+.insTimes > div {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  margin-top: 16px;
+}
+.insTimes > div > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  background: var(--side);
+  border-radius: 8px;
+}
+.insTimes small {
+  color: var(--blue);
+}
+.insList {
+  margin-top: 32px;
+}
+.insTable {
+  overflow-x: auto;
+}
+.insTable table {
+  width: 100%;
+  border-spacing: 0;
+  margin-top: 10px;
+  text-align: right;
+  font-size: 13px;
+}
+.insTable :is(td, th) {
+  padding: 14px 10px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.insTable th {
+  font-size: 12px;
+  color: var(--soft);
+  font-weight: 500;
+}
+.insTable :is(td, th):first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.insTable td:first-child {
+  min-width: 240px;
+  max-width: 420px;
+  white-space: normal;
+}
+.insTable a {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--ink);
+  text-decoration: none;
+  line-height: 1.5;
+}
+.insTable a:hover {
+  color: var(--blue);
+}
+.insTable small {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.insTable a > span:last-child > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.insSync > div {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  column-gap: 22px;
+}
+.insSync > div p {
+  width: 100%;
+  margin: 0;
+}
+.insForm {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.insForm label:not(.insChoice) {
+  display: grid;
+  gap: 7px;
+  font-weight: 530;
+  font-size: 13px;
+  flex: 1;
+}
+.insForm .insRow input {
+  width: 100%;
+  max-width: 100%;
+}
+.insChoice {
+  cursor: pointer;
+}
+.insChoice input {
+  margin: 0 0 0 auto;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--blue);
+}
+@media (max-width: 1080px) {
+  .insDetails {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .insMetrics button {
+    font-size: 12px;
+  }
+}
+@media (max-width: 600px) {
+  .insights .toolbar {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .insights .toolbar button span {
+    display: none;
+  }
+  .insights .toolbar button.btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .insRow :is(h1, h2) {
+    width: 100%;
+    font-size: 21px;
+  }
+  .insRow :is(select, input) {
+    max-width: 100%;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .insHeading select {
+    flex: 1;
+  }
+  .insMetrics,
+  .insDetails {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .insPlot {
+    padding: 14px;
+  }
+  .insDetails {
+    padding: 3px;
+  }
+  .insGraph {
+    height: 145px;
+    margin-left: 38px;
+  }
+  .insDates {
+    margin-left: 38px;
+  }
+  .insDates span:nth-child(even) {
+    display: none;
+  }
+  .insList .insRow input {
+    width: 100%;
+  }
+  .insSync > div {
+    display: grid;
+    gap: 4px;
+  }
+  .insForm .insRow label {
+    min-width: 105px;
+  }
+}

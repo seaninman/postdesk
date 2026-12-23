@@ -10,7 +10,7 @@ Postdesk is a self-hosted editor for people managing several X accounts and a pe
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/seaninman/postdesk)
 
-The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. You still approve posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. Uploads and profile photos use the [optional media deployment](docs/cloudflare.md#enable-media) with R2 and a paid container.
+The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. You still approve posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. For [small media uploads on Workers Free](docs/free-media.md), enable private SQLite attachments. Automatic profile picture processing and larger videos use the [optional paid deployment](docs/cloudflare.md#enable-media).
 
 Already using Postdesk locally? Read the [migration guide](docs/migration.md) before opening a cloud workspace with a new encryption key.
 
@@ -87,7 +87,11 @@ A writer can create drafts, upload media, revise its own editable work, propose 
 
 ## Scope
 
-Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images (5 MB each) or one X video per entry. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 100 MB. **Plan** shows the weekly calendar. **Analyze** summarizes local delivery records. It does not fetch engagement metrics. Previews approximate the destination feed.
+Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images (5 MB each) or one X video per entry. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 32 MB on Cloudflare SQLite or 100 MB locally and with the paid processor. Previews approximate the destination feed.
+
+**[Plan](docs/calendar.md)** offers Week, Month and Flex views, per-account weekday slots and drag-and-drop scheduling. Moving a planned draft keeps it unapproved. Moving a scheduled post requires owner confirmation.
+
+**[Analyze](docs/analytics.md)** shows publishing activity and optional X performance reports. Set a daily analytics budget to refresh recent posts and followers. Compare engagement, rank posts, export CSV and add suggested posting times to your calendar. Paid reads start disabled. Opening reports uses saved data.
 
 LinkedIn videos, organization pages and multi-tenant hosting are outside the current scope. The project is independent of X, LinkedIn and Typefully.
 

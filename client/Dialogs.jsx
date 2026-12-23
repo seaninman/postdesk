@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
+import { localMinute } from '../server/calendar.mjs'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
 import {
   canReply,
@@ -15,6 +16,7 @@ import {
   Reference,
   empty,
 } from './kit'
+import { PostingTimes, useSuggestions, recommended } from './PostingTimes'
 import { DeliveryChoice } from './Handoff'
 // Consumer keys commonly have this shape. X may change formats, so allow
 // an explicit override and never treat a length check as proof of validity.
@@ -55,7 +57,18 @@ function imageData(file) {
     reader.readAsDataURL(file)
   })
 }
-function VideoDialog({ close, attach }) {
+function MediaUsage({ state }) {
+  if (!state.mediaLimits || state.mediaUsed == null) return null
+  return (
+    <>
+      <br />
+      Workspace storage · {(state.mediaUsed / 1_000_000).toFixed(1)} of{' '}
+      {state.mediaLimits.storageBytes / 1_000_000} MB used
+    </>
+  )
+}
+function VideoDialog({ close, attach, videoBytes, state }) {
+  const limitMB = videoBytes / 1_000_000
   const [selection, select] = useState(null)
   const [duration, setDuration] = useState(null)
   const [error, fail] = useState('')
@@ -79,10 +92,10 @@ function VideoDialog({ close, attach }) {
     if (!file) return
     if (
       !file.size ||
-      file.size > 100_000_000 ||
+      file.size > videoBytes ||
       (file.type !== 'video/mp4' && !/\.mp4$/i.test(file.name))
     ) {
-      fail('Choose an MP4 video up to 100 MB.')
+      fail('Choose an MP4 video up to ' + limitMB + ' MB.')
       return
     }
     select({ file, url: URL.createObjectURL(file) })
@@ -128,9 +141,17 @@ function VideoDialog({ close, attach }) {
         />
       </label>
       <small className="videolimits">
-        Up to 100 MB · 0.5 seconds to 20 minutes
+        Up to {limitMB} MB · 0.5 seconds to 20 minutes
         <br />
         H.264 video with optional AAC audio
+        {state.mediaLimits && (
+          <>
+            <br />
+            Basic file checks only. Check orientation and playback before uploading. Postdesk does not
+            rotate or re-encode the video.
+            <MediaUsage state={state} />
+          </>
+        )}
       </small>
       {selection && (
         <video
@@ -207,7 +228,7 @@ export function Dialogs({
   const [file, upload] = useState(null),
     [pic, setPic] = useState(null)
   const [type, setType] = useState(t?.replyTo ? 'replyTo' : t?.quoteId ? 'quoteId' : 'original')
-  const [slotId, which] = useState(a?.id)
+  const [slotId, which] = useState(kind === 'slots' && value ? value : a?.id)
   const [when, setWhen] = useState(() => {
     const now = DateTime.now().setZone(state.zone),
       suggest = d?.planAt ? DateTime.fromISO(d.planAt, { zone: state.zone }) : null
@@ -218,7 +239,18 @@ export function Dialogs({
   const [next, setNext] = useState(null)
   const [confirm, setConfirm] = useState(kind === 'review')
   const schedule = kind === 'schedule'
-  const time = DateTime.fromISO(when, { zone: state.zone })
+  const suggestions = useSuggestions(schedule || kind === 'slots')
+  const best =
+    schedule &&
+    recommended(
+      suggestions[d.targets[0].accountId],
+      state,
+      d.targets.map((t) => t.accountId),
+    )
+  const time = localMinute(when, state.zone)
+  function validateTime() {
+    if (!time || !(time > DateTime.now())) throw new Error('Choose an unambiguous future time.')
+  }
   const modify = (patch) => update({ targets: d.targets.map((v) => (v === t ? { ...t, ...patch } : v)) })
   const accounts = state.accounts
   useEffect(() => {
@@ -312,7 +344,15 @@ export function Dialogs({
   const restricted = d?.targets.some(
     (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !canReply(state, t))),
   )
-  if (kind === 'video') return <VideoDialog close={close} attach={attach} />
+  if (kind === 'video')
+    return (
+      <VideoDialog
+        close={close}
+        attach={attach}
+        state={state}
+        videoBytes={state.mediaLimits?.videoBytes ?? 100_000_000}
+      />
+    )
   return (
     <Modal
       title={schedule && confirm ? 'Review schedule' : titles[kind]}
@@ -872,6 +912,13 @@ export function Dialogs({
               }}
             />
           </label>
+          {state.mediaLimits && (
+            <small>
+              Up to 24 megapixels. Basic file checks only. Export in the correct orientation. Postdesk
+              strips orientation metadata without rotating or re-encoding images.
+              <MediaUsage state={state} />
+            </small>
+          )}
           {pic && <img className="upload" src={pic} alt="Selected file" />}
           <label>
             Image description
@@ -1044,13 +1091,31 @@ export function Dialogs({
               <ChevronRight size={16} />
             </button>
           )}
+          {best && (
+            <button className="accountrow" onClick={() => setWhen(best.toFormat("yyyy-MM-dd'T'HH:mm"))}>
+              <Clock3 size={16} />
+              Suggested time
+              <div className="grow" />
+              {best.toFormat('LLL d, h:mm a')}
+              <ChevronRight size={16} />
+            </button>
+          )}
+          {d.status === 'draft' && (
+            <button
+              className="btn secondary full"
+              onClick={() =>
+                run(() => {
+                  validateTime()
+                  update({ planAt: time.toUTC().toISO() })
+                  close()
+                })
+              }
+            >
+              Save as planned draft
+            </button>
+          )}
           {action('Review schedule', () => {
-            if (
-              !(time > DateTime.now()) ||
-              time.toFormat("yyyy-MM-dd'T'HH:mm") !== when ||
-              time.getPossibleOffsets().length !== 1
-            )
-              throw new Error('Choose an unambiguous future time.')
+            validateTime()
             setConfirm(true)
           })}
         </>
@@ -1127,41 +1192,24 @@ export function Dialogs({
         </>
       )}
       {kind === 'slots' && accounts.length > 0 && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            const slots = new FormData(e.currentTarget)
-              .get('times')
-              .split(',')
-              .map((v) => v.trim())
-            run(async () => {
-              await api('/api/slots', { id: slotId, slots })
-              await reload()
-              close()
-              notify('Daily slots saved')
-            })
-          }}
-        >
+        <>
           <label>
             Account
-            <select value={slotId} onChange={(e) => which(Number(e.target.value))}>
+            <select disabled={busy} value={slotId} onChange={(e) => which(Number(e.target.value))}>
               {accounts.map((a) => (
                 <option value={a.id} key={a.id}>
-                  {a.handle}
+                  {a.handle} · {a.platform === 'x' ? 'X' : 'LinkedIn'}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            Daily times · {state.zone}
-            <input name="times" key={slotId} defaultValue={acct(state, slotId).slots.join(', ')} />
-          </label>
-          <p>
-            Enter up to 12 times in 24-hour format, separated by commas. These suggestions leave scheduled
-            posts in place.
-          </p>
-          <button className="btn primary full">Save times</button>
-        </form>
+          <PostingTimes
+            key={slotId}
+            account={acct(state, slotId)}
+            suggestions={suggestions[slotId]}
+            {...{ state, busy, run, reload, close, notify }}
+          />
+        </>
       )}
       {kind === 'slots' && !accounts.length && <p>Connect an account first.</p>}
       {kind === 'settings' && (

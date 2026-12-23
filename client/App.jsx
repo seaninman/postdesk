@@ -9,7 +9,8 @@ import { Editor } from './Editor'
 import { Handoff } from './Handoff'
 import { Dialogs } from './Dialogs'
 import { Usage, UsageAlert, UsageSettings } from './Usage'
-import { Organization } from './Organization'
+import { Analytics } from './Analytics'
+import Calendar from './Calendar'
 
 const narrow = () => innerWidth <= 780
 function App() {
@@ -368,8 +369,10 @@ function App() {
       <UsageAlert usage={state.usage} navigate={navigate} hidden={view === 'Usage' || !!modal} />
       {view === 'Usage' ? (
         <Usage {...{ state, button, warn, open }} />
-      ) : view !== 'Write' ? (
-        <Organization {...{ state, view, select, button, accountId, open, newDraft }} />
+      ) : view === 'Analyze' ? (
+        <Analytics {...{ state, select, button, accountId, notify, reload }} />
+      ) : view === 'Plan' ? (
+        <Calendar {...{ state, view, select, button, accountId, open, newDraft, reload, notify }} />
       ) : d ? (
         <Editor
           key={d.id}

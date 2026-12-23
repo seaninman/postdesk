@@ -5,7 +5,8 @@ Postdesk runs one private workspace per Worker. A single SQLite-backed Durable O
 ## Choose the installation
 
 - **New text workspace.** Start with the [Deploy to Cloudflare button](https://deploy.workers.cloudflare.com/?url=https://github.com/seaninman/postdesk). It uses the root `wrangler.jsonc` and requires no Docker, R2 or media processor. It supports OAuth, text, threads, approvals and scheduling within your plan's limits. Uploads and automatic profile pictures are disabled.
-- **Photos, video or a local migration.** Use the [media configuration](#enable-media). For a migration, prepare the [offline backup](migration.md) first. Use the original encryption key on the first request. Creating a blank workspace with a different key will prevent import.
+- **Small media on Workers Free.** Follow [SQLite media setup](free-media.md) to enable images up to 5 MB and H.264 MP4 files up to 32 MB. The shared attachment quota is 512 MB.
+- **Automatic profile photos, larger videos or a local migration.** Use the [media configuration](#enable-media). For a migration, prepare the [offline backup](migration.md) first. Use the original encryption key on the first request. Creating a blank workspace with a different key will prevent import.
 
 Cloudflare's [guided deployment](https://developers.cloudflare.com/workers/platform/deploy-buttons/) uses your Git provider and Cloudflare account. Review the selected account, repository permissions, replacement names and billing before confirming. Each fork deploys its own database. Review production build triggers so untrusted branches cannot deploy code with production credentials.
 
@@ -25,9 +26,11 @@ Create a separate [writer key](agents.md) for each agent. From its always-on hos
 
 Set `POSTDESK_PAUSED` to `true` to force delivery off. Remove it to restore the saved workspace setting. Reconcile pending schedules first. Never run local and hosted publishing against the same queue. If a send was interrupted, check the provider before retrying. An alarm may run more than once, so Postdesk claims scheduled work before calling a provider, records each receipt, and flags interrupted sends for review. There is no exactly-once guarantee across a social provider and the database.
 
+Use [Plan](calendar.md) to set recurring times. [Analyze](analytics.md) reads saved metrics. Optional X imports have a separate daily budget and schedule. A delivery pause leaves analytics active. To stop those reads, disable the schedule and set the analytics budget to zero.
+
 ## Enable media
 
-This deployment needs Workers Paid, a private R2 bucket, Docker with Linux amd64 build support and Cloudflare Containers. Review [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [R2](https://developers.cloudflare.com/r2/pricing/) and [container charges](https://developers.cloudflare.com/containers/pricing/) first. Usage can exceed the base plan. Postdesk addresses a single processor by name and requests shutdown after 60 seconds of inactivity. It processes Sharp and FFmpeg requests without workspace secrets or outbound Internet access.
+For small uploads, use [SQLite media](free-media.md). The separate processor deployment below needs Workers Paid, a private R2 bucket, Docker with Linux amd64 build support and Cloudflare Containers. Review [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [R2](https://developers.cloudflare.com/r2/pricing/) and [container charges](https://developers.cloudflare.com/containers/pricing/) first. Usage can exceed the base plan. Postdesk addresses a single processor by name and requests shutdown after 60 seconds of inactivity. It processes Sharp and FFmpeg requests without workspace secrets or outbound Internet access.
 
 1. Use Node.js 22.19 or later, run `npm ci` and `npm run build`. Verify your selected account with `npx wrangler whoami`. Select the intended account privately using the Cloudflare CLI. Never commit an account ID.
 2. Create a dedicated private bucket. Configure its name in a private copy of `wrangler.media.jsonc` and match the Worker name used at setup. Keep the same database class, binding and migration history. A fresh deployment uses both migrations. For an existing deployment, ensure no automatic text-only builds can overwrite the upgraded Worker. Use the media configuration consistently thereafter.

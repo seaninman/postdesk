@@ -213,6 +213,27 @@ export function createProviders({
     for (const user of data?.includes?.users ?? []) if (user?.id) recordUsage(remote, 'user', user.id)
     return checkedReply(data, id, remote)
   }
+  function analyticsUser({ remote, tokens }) {
+    validate(typeof remote === 'string' && X_ID.test(remote), 'Invalid X account.')
+    return request('X follower count', X + '/users/' + remote + '?user.fields=public_metrics', {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+  }
+
+  function analyticsPosts({ remote, tokens, limit }) {
+    validate(typeof remote === 'string' && X_ID.test(remote), 'Invalid X account.')
+    validate(Number.isInteger(limit) && limit >= 5 && limit <= 100, 'Invalid post count.')
+    const params = new URLSearchParams({
+      max_results: String(limit),
+      exclude: 'retweets',
+      'tweet.fields': 'id,author_id,text,created_at,public_metrics,non_public_metrics',
+      start_time: new Date(Date.now() - 29 * 86400000).toISOString(),
+    })
+    return request('X post metrics', X + '/users/' + remote + '/tweets?' + params, {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+  }
+
   async function xUser(tokens) {
     const profile = await request('Account lookup', X + '/users/me?user.fields=profile_image_url', {
       headers: { Authorization: 'Bearer ' + tokens.accessToken },
@@ -533,5 +554,16 @@ export function createProviders({
     }
   }
 
-  return { configured, authorize, exchange, refresh, publish, xUser, checkReply, credits }
+  return {
+    configured,
+    authorize,
+    exchange,
+    refresh,
+    publish,
+    xUser,
+    checkReply,
+    credits,
+    analyticsUser,
+    analyticsPosts,
+  }
 }

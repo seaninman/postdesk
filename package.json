@@ -10,7 +10,7 @@
     "build": "vite build",
     "start": "node --env-file-if-exists=.env server/main.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs",
+    "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs && node test/calendar-ui.mjs",
     "mcp": "node server/mcp.mjs",
     "demo": "node server/demo.mjs",
     "screenshots": "node scripts/screenshots.mjs",

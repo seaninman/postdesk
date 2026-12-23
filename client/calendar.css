@@ -1,0 +1,360 @@
+.planner {
+  height: 100%;
+  container-type: inline-size;
+}
+.planControls,
+.planAccounts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 24px 9px;
+}
+.planControls {
+  flex-wrap: wrap;
+}
+.planNav {
+  gap: 4px;
+}
+.planNav h2 {
+  margin-right: 12px;
+}
+.planNav .secondary {
+  font-size: 12px;
+}
+.planControls .tabs button {
+  padding: 0 14px;
+}
+.planAccounts {
+  padding: 0 24px 12px;
+  overflow: auto;
+  gap: 5px;
+  flex: none;
+  scrollbar-width: thin;
+}
+.planAccounts button {
+  flex: none;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  color: var(--soft);
+  gap: 5px;
+}
+.planAccounts button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 9%, white);
+  color: var(--accent);
+}
+.planAccounts i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.calendar.planScroll {
+  flex: 1;
+  position: relative;
+  display: block;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  scrollbar-width: thin;
+  --days: repeat(7, minmax(0, 1fr));
+}
+.calendar.hourGrid {
+  --days: 56px repeat(7, minmax(0, 1fr));
+}
+.planWeekdays,
+.planDates,
+.planHour {
+  display: grid;
+  grid-template-columns: var(--days);
+}
+.planWeekdays {
+  position: sticky;
+  z-index: 3;
+  background: #fff;
+  top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.planHour small {
+  text-align: center;
+  padding-top: 5px;
+  font-size: 11px;
+}
+.planDate {
+  display: flex;
+  align-items: center;
+  color: var(--soft);
+  padding: 7px;
+  height: 43px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.planWeekdays .planDate {
+  justify-content: center;
+}
+.planDate b {
+  color: var(--ink);
+  font-size: 14px;
+  min-width: 25px;
+  text-align: center;
+  line-height: 25px;
+  border-radius: 20px;
+}
+.planDate.current b {
+  color: white;
+  background: var(--blue);
+}
+.planDate .icon {
+  margin-left: auto;
+  width: 25px;
+}
+.planCell {
+  min-width: 0;
+  min-height: 60px;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 4px;
+  position: relative;
+}
+.dateGrid .planCell {
+  min-height: 140px;
+}
+.planCell.outside {
+  background: var(--side);
+}
+.dateGrid .planDate span {
+  display: none;
+}
+.dateGrid .planDate {
+  height: 31px;
+  padding: 0 3px;
+}
+.planCell.dropping,
+.timeSlot.dropping {
+  background: var(--wash);
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.planCell .emptyCell {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--blue);
+  opacity: 0;
+}
+.planCell .emptyCell:hover,
+.planCell .emptyCell:focus-visible {
+  opacity: 1;
+  background: var(--wash);
+}
+.planCard,
+.timeSlot {
+  background: color-mix(in srgb, var(--accent) 7%, white);
+  border-radius: 8px;
+  margin: 2px 0;
+  position: relative;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, white);
+}
+.planCard {
+  border-left: 3px solid var(--accent);
+}
+.planCard.draft {
+  border: 1px dashed var(--accent);
+}
+.planCard.failed,
+.planCard.uncertain {
+  background: #fff2ef;
+}
+.planCard > .icon {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  color: var(--accent);
+  height: 26px;
+  width: 26px;
+}
+.planCard[draggable='true'] .planInfo {
+  cursor: grab;
+}
+.planInfo {
+  display: block;
+  font-size: 12px;
+  line-height: 1.42;
+  width: 100%;
+  padding: 7px;
+}
+.planInfo strong {
+  display: block;
+  color: var(--accent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.planInfo .clip {
+  display: block;
+  font-size: 11px;
+  color: var(--soft);
+}
+.planInfo b {
+  font-weight: 540;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.compact .planInfo b {
+  -webkit-line-clamp: 1;
+}
+.timeSlot {
+  width: 100%;
+  background: white;
+  color: var(--soft);
+  border: 1px dashed #c5cfdf;
+  font-size: 11.5px;
+  padding: 7px 1px;
+  gap: 4px;
+}
+.timeSlot.best {
+  color: #803aba;
+  border-color: #c495ea;
+}
+.timeSlot:hover {
+  color: var(--blue);
+  background: var(--wash);
+  border-color: var(--blue);
+}
+.agendaGrid .planDates {
+  display: block;
+}
+.agendaGrid .planCell {
+  border-left: 0;
+  padding: 5px 13px 10px;
+}
+.agendaGrid .planDate b {
+  padding: 0 7px;
+}
+.agendaGrid .planDate {
+  padding: 0;
+}
+.agendaGrid .planCard > .icon {
+  height: 38px;
+  width: 38px;
+}
+.agendaGrid .planInfo {
+  padding: 9px 38px 9px 10px;
+  font-size: 13px;
+}
+.agendaGrid .planInfo strong,
+.agendaGrid .planInfo strong + span {
+  display: inline;
+  margin-right: 8px;
+  font-size: 12px;
+}
+.agendaGrid .timeSlot {
+  display: inline-flex;
+  width: auto;
+  margin: 2px;
+  padding: 9px 13px;
+}
+.planSummary {
+  margin-top: 15px;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 10px;
+}
+.planSummary b {
+  display: block;
+}
+.planSummary .row {
+  margin: 10px 0;
+}
+.planSummary button {
+  float: right;
+  padding: 0;
+  font-size: 12px;
+}
+.planText {
+  font-size: 13px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin-bottom: 8px;
+}
+.slotAdd {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.slotAdd select,
+.slotAdd input {
+  flex: 1;
+  min-width: 115px;
+  padding: 8px;
+}
+.slotHints {
+  margin: 10px 0;
+}
+.slotRow {
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+.slotRow strong {
+  width: 36px;
+}
+.slotRow .grow button {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 5px 7px;
+  gap: 4px;
+  background: var(--wash);
+  color: var(--blue);
+  margin: 2px;
+}
+.slotRow .grow button:hover {
+  background: #ffefef;
+  color: #bb3444;
+}
+@container (max-width: 789px) {
+  .planNav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .planNav h2 {
+    font-size: 16px;
+    flex: 1;
+    margin: 0;
+  }
+  .planControls {
+    padding: 9px 12px;
+  }
+  .planControls .grow {
+    display: none;
+  }
+  .planControls .tabs {
+    flex: 1;
+  }
+  .planAccounts {
+    padding: 0 12px 8px;
+  }
+  .planner .zone {
+    display: none;
+  }
+  .planner .toolbar {
+    padding: 0 12px;
+  }
+}
+@media (max-width: 440px) {
+  .slotAdd select,
+  .slotAdd input {
+    min-width: 104px;
+  }
+  .slotAdd button {
+    width: 100%;
+  }
+}

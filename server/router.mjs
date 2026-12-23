@@ -2,6 +2,7 @@ import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
 import { routeAgent } from './agents.mjs'
+import { analyticsMeter } from './analytics.mjs'
 import { usageMeter } from './usage.mjs'
 import { workspaceProviders } from './workspace.mjs'
 
@@ -36,6 +37,7 @@ export function createRouter({
   const secure = new URL(origin).protocol === 'https:'
   const usage = usageMeter(store)
   const { providers, saveX } = workspaceProviders(store, env, customProviders, usage.record)
+  const analytics = analyticsMeter(store, providers, usage.record)
   const deliveryLocked = pauseOverride !== undefined
   let paused =
     pauseOverride ??
@@ -274,6 +276,20 @@ export function createRouter({
       }
       return redirect('/?connection=success')
     }
+    if (path === '/api/analytics') {
+      if (read)
+        return send(
+          analytics.report({
+            days: Number(url.searchParams.get('days') ?? 30),
+            accountId: url.searchParams.has('accountId')
+              ? Number(url.searchParams.get('accountId'))
+              : null,
+          }),
+        )
+      await analytics.update(body, recheck)
+      recheck()
+      return send(analytics.summary())
+    }
     if (path === '/api/usage') {
       if (read) return send(usage.history())
       if (body.action === 'refresh') {
@@ -288,6 +304,10 @@ export function createRouter({
         live,
         paused,
         deliveryLocked,
+        mediaLimits: store.mediaLimits,
+        mediaUsed: store.mediaLimits
+          ? store.get('SELECT coalesce(sum(size),0) AS used FROM media WHERE key IS NULL').used
+          : undefined,
         mediaEnabled: store.mediaEnabled ?? true,
         canSetX: !!saveX,
         usage: usage.summary(),
@@ -337,14 +357,18 @@ export function createRouter({
       if (path === '/api/save') return send(store.update(id, body.data, version))
       if (path === '/api/handoff') return send(store.handoff(id, version))
       if (path === '/api/change') {
-        check(!paused || action !== 'approve', 'Publishing paused by the operator', 409)
+        check(
+          !paused || !['approve', 'reschedule'].includes(action),
+          'Publishing paused by the operator',
+          409,
+        )
         if (action === 'purge') return send(store.purgeDraft(id, version))
         const changed = store.change(id, version, action, at)
         if (immediate && action === 'approve' && at === 'now') await tick()
         return send(store.draft(changed.id))
       }
       if (path === '/api/slots') {
-        store.slots(id, body.slots)
+        store.slots(id, body.slots, body.weeklySlots)
         return send({ ok: true })
       }
       if (path === '/api/grant') return send(saveGrant(body))
@@ -443,6 +467,8 @@ export function createRouter({
     tick,
     isPaused,
     cleanup,
+    nextAnalytics: analytics.due,
+    syncAnalytics: analytics.tick,
     nextBalance: usage.due,
     syncBalance: () => usage.refresh(providers),
   }

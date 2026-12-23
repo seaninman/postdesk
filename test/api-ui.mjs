@@ -29,7 +29,32 @@ const photo = await sharp({ create: { width: 50, height: 50, channels: 3, backgr
   .toBuffer()
 let checks = 0
 let creditChecks = 0
+let analyticsCalls = 0
 const providers = {
+  analyticsUser: async ({ remote }) => {
+    analyticsCalls++
+    return { data: { id: remote, public_metrics: { followers_count: 720 } } }
+  },
+  analyticsPosts: async ({ remote }) => {
+    analyticsCalls++
+    return {
+      data: Array.from({ length: 10 }, (_, i) => ({
+        author_id: remote,
+        id: String(5550 + i),
+        text: 'Field notes from our community event ' + i,
+        created_at: new Date(Date.now() - (i + 1) * 86400000).toISOString(),
+        public_metrics: {
+          like_count: i + 1,
+          impression_count: 100 * (i + 1),
+          reply_count: 2,
+          retweet_count: 1,
+          quote_count: 0,
+          bookmark_count: 3,
+        },
+        non_public_metrics: { user_profile_clicks: 4, url_link_clicks: 5 },
+      })),
+    }
+  },
   credits: async (tokens) => {
     assert.equal(tokens.accessToken, accessToken)
     creditChecks++
@@ -291,6 +316,41 @@ try {
   assert.equal(checks, 1)
   assert.equal(sends.length, 1)
   console.log('Passed payment confirmation, checked reply, attachments and clearing a changed target')
+  if (!(await button('Analyze').isVisible())) await click('Show sidebar')
+  await click('Analyze')
+  await click('Set a budget')
+  await dialog.getByLabel('Daily limit (USD)').fill('0.06')
+  await click('Save settings')
+  await click('Load recent posts')
+  assert.equal(analyticsCalls, 0)
+  await click('Refresh now · $0.06')
+  await page.getByText('5,500', { exact: true }).waitFor()
+  assert.equal(analyticsCalls, 2)
+  await page.getByLabel('Analytics account').selectOption(String(store.accounts()[0].id))
+  await page.getByLabel('Date range').selectOption('90')
+  await page.locator('.insTimes b').first().waitFor()
+  await page.getByLabel('Chart metric').selectOption('followers')
+  await page.getByRole('slider', { name: 'Followers by day' }).press('End')
+  await page.getByLabel('Rank posts by').selectOption('likes')
+  await page.getByLabel('Filter posts').fill('event 4')
+  assert.equal(await page.locator('.insTable tbody tr').count(), 1)
+  await page.getByLabel('Chart metric').selectOption('impressions')
+  await page.getByLabel('Date range').selectOption('30')
+  await page.locator('.insGraph').waitFor()
+  if (process.env.POSTDESK_TEST_SHOT) await page.screenshot({ path: '.wrangler/analytics-desktop.png' })
+  await click('Refresh from X')
+  assert.equal(await button('Refresh now · $0.06').isDisabled(), true)
+  await click('Close')
+  await page.setViewportSize({ width: 390, height: 844 })
+  if (await button('Hide sidebar').isVisible()) await click('Hide sidebar')
+  assert.ok(
+    await page.locator('.insights .orgbody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  )
+  if (process.env.POSTDESK_TEST_SHOT) await page.screenshot({ path: '.wrangler/analytics-mobile.png' })
+  await click('Publishing activity')
+  await page.locator('.numbers').waitFor()
+  assert.equal(analyticsCalls, 2)
+  console.log('Passed analytics budgeting, manual refresh, ranking, desktop and mobile reports')
   assert.deepEqual(errors, [])
   console.log(
     'Passed wrong-account protection, OAuth profile selection, delivery opt-in, MP4 preview and simulated API publishing',

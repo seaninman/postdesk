@@ -88,6 +88,7 @@ try {
   await click('Save balance')
   await p.getByText('Healthy', { exact: true }).waitFor()
   await click('Analyze')
+  await click('Publishing activity')
   await p.waitForSelector('.numbers')
   await click('Write')
   await click('Accounts')

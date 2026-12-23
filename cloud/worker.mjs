@@ -69,6 +69,8 @@ export class Workspace extends DurableObject {
   // quarantines interrupted deliveries on cold start before another claim.
   async schedule() {
     const times = []
+    const nextAnalytics = this.app.nextAnalytics()
+    if (nextAnalytics) times.push(nextAnalytics)
     const nextBalance = this.app.nextBalance()
     if (nextBalance) times.push(nextBalance)
     if (!this.app.isPaused()) {
@@ -119,7 +121,16 @@ export class Workspace extends DurableObject {
     await this.ctx.storage.setAlarm(Date.now() + 60000)
     this.app.cleanup()
     await this.app.tick()
-    await this.app.syncBalance()
+    try {
+      await this.app.syncBalance()
+    } catch {
+      console.error('Could not check the X credit schedule.')
+    }
+    try {
+      await this.app.syncAnalytics()
+    } catch {
+      console.error('Could not check the X analytics schedule.')
+    }
     try {
       await this.store.collect()
     } catch {

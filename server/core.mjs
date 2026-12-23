@@ -3,6 +3,7 @@ import { replyPreview } from './reply-preview.mjs'
 import { z } from 'zod'
 import twitter from 'twitter-text'
 import { DateTime } from 'luxon'
+import { readSlots, writeSlots, postingTimes, reservations } from './calendar.mjs'
 
 export const digest = (value) => createHash('sha256').update(value).digest('hex')
 export const random = () => randomBytes(32).toString('base64url')
@@ -114,7 +115,7 @@ export class WorkspaceStore {
       ...a,
       ...(revision && { photo: '/api/photos/' + a.id + '?v=' + revision }),
       method: this.live ? a.method : 'demo',
-      slots: JSON.parse(a.slots),
+      ...readSlots(a.slots),
     }))
   }
   savePhoto(id, photo) {
@@ -225,16 +226,9 @@ export class WorkspaceStore {
     if (platform === 'x' && identity.photo) this.savePhoto(id, identity.photo)
     return id
   }
-  slots(id, slots) {
+  slots(id, slots, weeklySlots) {
     this.account(id)
-    check(
-      Array.isArray(slots) &&
-        slots.length > 0 &&
-        slots.length <= 12 &&
-        slots.every((t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)),
-      'Choose 1 to 12 times',
-    )
-    this.run('UPDATE accounts SET slots=? WHERE id=?', JSON.stringify([...new Set(slots)].sort()), id)
+    this.run('UPDATE accounts SET slots=? WHERE id=?', writeSlots(slots, weeklySlots), id)
   }
   agents() {
     return this.all('SELECT id,name,accountIds FROM agents WHERE revoked=0').map((a) => ({
@@ -528,6 +522,7 @@ export class WorkspaceStore {
       const from = {
         approve: ['draft', 'failed'],
         cancel: ['scheduled'],
+        reschedule: ['scheduled'],
         archive: ['draft'],
         trash: ['draft', 'archived'],
         restore: ['archived', 'trashed'],
@@ -603,7 +598,15 @@ export class WorkspaceStore {
         )
         return this.event(this.draft(id), 'manually confirmed on X')
       }
-      if (action === 'approve') {
+      if (action === 'approve' || action === 'reschedule') {
+        if (action === 'reschedule') {
+          check(
+            !d.receipts.length && Date.parse(d.scheduledAt) > Date.now(),
+            'Only upcoming, undelivered posts can be moved.',
+            409,
+          )
+          check(at !== 'now', 'Choose a future time')
+        }
         check(
           !this.live || this.replies || at === 'now' || !d.targets.some((t) => t.replyTo),
           'Checked replies require immediate approval.',
@@ -695,19 +698,9 @@ export class WorkspaceStore {
   nextSlot(ids) {
     const first = this.account(ids[0]),
       start = DateTime.now().setZone(this.zone)
-    const scheduled = this.drafts()
-      .filter((d) => d.status === 'scheduled' && d.targets.some((t) => ids.includes(t.accountId)))
-      .map((d) => d.scheduledAt)
-    for (let i = 0; i < 90; i++)
-      for (const time of first.slots) {
-        const dt = DateTime.fromISO(start.plus({ days: i }).toISODate() + 'T' + time, { zone: this.zone })
-        if (
-          dt > start &&
-          dt.toFormat('HH:mm') === time &&
-          !scheduled.some((s) => Math.abs(Date.parse(s) - dt.toMillis()) < 60000)
-        )
-          return dt.toUTC().toISO()
-      }
+    const reserved = reservations(this.drafts(), ids)
+    for (const dt of postingTimes(first.weeklySlots, start, 90))
+      if (!reserved(dt)) return dt.toUTC().toISO()
     return null
   }
 }

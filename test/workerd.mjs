@@ -3,85 +3,8 @@ import { migrate } from '../scripts/cloud-migrate.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
-import { build } from 'esbuild'
-
-const origin = 'https://workspace.example'
-const cfg = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
-const bundled = await build({
-  entryPoints: [cfg.main],
-  write: false,
-  bundle: true,
-  format: 'esm',
-  platform: 'neutral',
-  mainFields: ['module', 'main'],
-  conditions: ['workerd', 'worker', 'browser'],
-  external: ['cloudflare:*', 'node:*', 'punycode'],
-})
-const script = bundled.outputFiles[0].text
-const random = () => randomBytes(32).toString('base64')
-
-function fixture(t, outboundService = () => new Response(null, { status: 403 })) {
-  const folder = mkdtempSync(join(tmpdir(), 'postdesk-workerd-'))
-  const bindings = { OWNER_PASSWORD: random(), WORKSPACE_KEY: random(), PUBLIC_ORIGIN: origin }
-  let runtime,
-    cookie = ''
-  async function start(overrides = {}) {
-    await runtime?.dispose()
-    runtime = new Miniflare(
-      convertV4MiniflareOptions({
-        resourcePersistencePath: folder,
-        workers: [
-          {
-            name: 'app',
-            compatibilityDate: cfg.compatibility_date,
-            compatibilityFlags: cfg.compatibility_flags,
-            modules: true,
-            script,
-            bindings: { ...bindings, ...overrides },
-            r2Buckets: ['MEDIA'],
-            durableObjects: { WORKSPACE: { className: 'Workspace', useSQLite: true } },
-            outboundService,
-          },
-        ],
-      }),
-    )
-  }
-  t.after(async () => {
-    await runtime?.dispose()
-    rmSync(folder, { force: true, recursive: true })
-  })
-  async function request(path, data, status = 200, agent) {
-    const headers = agent
-      ? { authorization: 'Bearer ' + agent }
-      : { cookie, origin, 'x-postdesk': 'owner' }
-    headers.host = new URL(origin).host
-    if (data) headers['Content-Type'] = 'application/json'
-    const res = await runtime.dispatchFetch(origin + path, {
-      headers,
-      redirect: 'manual',
-      method: data ? 'POST' : 'GET',
-      body: data ? JSON.stringify(data) : undefined,
-    })
-    if (res.headers.has('Set-Cookie')) cookie = res.headers.get('Set-Cookie').split(';')[0]
-    assert.equal(res.status, status, path + ' returned ' + res.status)
-    if (status === 303) return res.headers.get('Location')
-    return res.json()
-  }
-  const login = () => request('/api/login', { password: bindings.OWNER_PASSWORD })
-  return {
-    start,
-    request,
-    login,
-    bindings,
-    folder,
-    dispatch: (...args) => runtime.dispatchFetch(...args),
-    read: (path, headers) => runtime.dispatchFetch(origin + path, { headers: { cookie, ...headers } }),
-  }
-}
+import { fixture, origin, random } from './workerd-fixture.mjs'
 
 test('workerd checks owner, scoped drafts, encrypted settings and persistence across restart', async (t) => {
   const { start, request, login } = fixture(t)
@@ -364,4 +287,66 @@ test('browser replies stay unverified across Worker restarts and are reversible 
   assert.equal(back.status, 'draft')
   assert.deepEqual(back.targets, d.targets)
   assert.equal(external, 0)
+})
+
+test('only the owner can spend an analytics budget, reports survive eviction without X reads', async (t) => {
+  const calls = []
+  const { start, request, login } = fixture(t, async (req) => {
+    const url = new URL(req.url)
+    if (url.pathname === '/2/oauth2/token')
+      return Response.json({ access_token: random(), expires_in: 7200 })
+    if (url.pathname === '/2/users/me')
+      return Response.json({ data: { name: 'Sample', username: 'sample', id: '123' } })
+    calls.push(url.pathname)
+    if (url.pathname === '/2/users/123')
+      return Response.json({ data: { id: '123', public_metrics: { followers_count: 42 } } })
+    if (url.pathname === '/2/users/123/tweets' && url.searchParams.get('max_results') === '10') {
+      return Response.json({
+        data: [
+          {
+            author_id: '123',
+            id: '1001',
+            text: 'Cloud sample',
+            created_at: new Date().toISOString(),
+            public_metrics: { like_count: 3, impression_count: 28 },
+          },
+        ],
+      })
+    }
+    return new Response(null, { status: 403 })
+  })
+  await start()
+  await request('/api/analytics', null, 401)
+  await login()
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const { link } = await request('/api/connect', { platform: 'x' })
+  const state = new URL(link).searchParams.get('state')
+  await request('/oauth/x/callback?code=fixture&state=' + state, null, 303)
+  const { token } = await request('/api/grant', { accountIds: [1], name: 'Sample writer' })
+  const { summary } = await request('/api/analytics')
+  assert.equal(summary.dailyLimit, 0)
+  const action = { action: 'refresh', revision: summary.revision, accountId: 1, confirm: true }
+  await request('/api/analytics', action, 403, token)
+  await request('/api/analytics', action, 409)
+  assert.equal(calls.length, 0)
+  const settings = await request('/api/analytics', {
+    action: 'settings',
+    revision: summary.revision,
+    accountIds: [1],
+    limit: 10,
+    dailyLimit: 60,
+    confirm: true,
+  })
+  const result = await request('/api/analytics', { ...action, revision: settings.revision })
+  assert.equal(result.reserved, 60)
+  assert.equal(result.used, 15)
+  assert.ok(result.accounts[0].nextAt > Date.now())
+  await start()
+  const report = await request('/api/analytics?accountId=1&days=7')
+  assert.equal(report.posts[0].text, 'Cloud sample')
+  assert.equal(report.totals.followers, 42)
+  assert.equal(report.totals.likes, 3)
+  assert.equal(report.series.length, 7)
+  await request('/api/analytics', { ...action, revision: result.revision }, 409)
+  assert.deepEqual(calls, ['/2/users/123', '/2/users/123/tweets'])
 })

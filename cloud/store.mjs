@@ -1,5 +1,13 @@
 import { Buffer } from 'node:buffer'
 import { WorkspaceStore, check } from '../server/core.mjs'
+import {
+  imageUpload,
+  videoUpload,
+  mediaLimits,
+  privateMedia,
+  privateStream,
+  recordMedia,
+} from './sqlite-media.mjs'
 import { avatar, providerMedia, uploadImage, uploadVideo } from './media.mjs'
 
 // SQL bindings on Workers use ArrayBuffer for blobs. Limit each binding
@@ -28,8 +36,10 @@ export class CloudStore extends WorkspaceStore {
       replies: env.X_REPLIES_ENABLED === 'true',
     })
     this.env = env
-    this.mediaEnabled = !!(env.MEDIA && env.PROCESSOR)
-    this.avatar = (bytes) => (this.mediaEnabled ? avatar(env, bytes) : null)
+    const processor = !!(env.MEDIA && env.PROCESSOR)
+    if (!processor && env.POSTDESK_SQLITE_MEDIA === 'true') this.mediaLimits = mediaLimits
+    this.mediaEnabled = processor || !!this.mediaLimits
+    this.avatar = (bytes) => (processor ? avatar(env, bytes) : null)
     if (!this.all('PRAGMA table_info(media)').some((column) => column.name === 'key')) {
       this.tx(() => {
         this.db.exec('ALTER TABLE media ADD COLUMN key TEXT; ALTER TABLE media ADD COLUMN size INTEGER;')
@@ -53,10 +63,12 @@ export class CloudStore extends WorkspaceStore {
   }
   async media(data, agent, recheck) {
     check(this.mediaEnabled, 'This workspace has no media processor.', 409)
+    if (this.mediaLimits) return recordMedia(this, imageUpload(data), agent, recheck)
     return this.record(await uploadImage(this.env, data), agent, recheck)
   }
   async video(request, agent, recheck) {
     check(this.mediaEnabled, 'This workspace has no media processor.', 409)
+    if (this.mediaLimits) return recordMedia(this, await videoUpload(request), agent, recheck)
     return this.record(await uploadVideo(this.env, request), agent, recheck)
   }
   record({ key, size, mime, alt }, agent, recheck) {
@@ -82,14 +94,18 @@ export class CloudStore extends WorkspaceStore {
   }
   mediaInfo(id) {
     const row = this.get('SELECT key,size,mime,alt FROM media WHERE id=?', id)
-    check(row?.size && row.key, 'Media not found', 404)
+    check(row?.size && (row.key === null || this.env.MEDIA), 'Media not found', 404)
     return row
   }
   image(id) {
-    return providerMedia(this.env, this.mediaInfo(id))
+    const row = this.mediaInfo(id)
+    return row.key === null ? privateMedia(this, id, row) : providerMedia(this.env, row)
   }
   deleteMedia(id) {
-    this.run('INSERT OR IGNORE INTO pendingRemoval SELECT key FROM media WHERE id=?', id)
+    this.run(
+      'INSERT OR IGNORE INTO pendingRemoval SELECT key FROM media WHERE id=? AND key IS NOT NULL',
+      id,
+    )
     super.deleteMedia(id)
   }
   async collect() {
@@ -120,6 +136,7 @@ export class CloudStore extends WorkspaceStore {
     headers.set('Content-Length', String(length))
     const status = range === null ? 200 : 206
     if (request.method === 'HEAD') return new Response(null, { headers, status })
+    if (key === null) return new Response(privateStream(this, id, start, length), { headers, status })
     const object = await this.env.MEDIA.get(key, { range: { offset: start, length } })
     check(object?.size === size, 'Media unavailable', 404)
     return new Response(object.body, { headers, status })

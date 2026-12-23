@@ -12,23 +12,24 @@ export function createCloudApp({ store, env, origin, ...options }) {
   const url = new URL(origin)
   check(url.origin === origin && url.protocol === 'https:', 'Configure an HTTPS origin.')
   const revision = digest(password)
-  const { route, tick, isPaused, cleanup, nextBalance, syncBalance } = createRouter({
-    ...options,
-    store,
-    env,
-    origin,
-    immediate: false,
-    owner: {
-      required: () => false,
-      revision,
-      verify: (value) => timingSafeEqual(Buffer.from(digest(value)), Buffer.from(revision)),
-    },
-    saveGrant({ name, accountIds }) {
-      const token = random()
-      store.grant(name, accountIds, token)
-      return { token }
-    },
-  })
+  const { route, tick, isPaused, cleanup, nextBalance, syncBalance, nextAnalytics, syncAnalytics } =
+    createRouter({
+      ...options,
+      store,
+      env,
+      origin,
+      immediate: false,
+      owner: {
+        required: () => false,
+        revision,
+        verify: (value) => timingSafeEqual(Buffer.from(digest(value)), Buffer.from(revision)),
+      },
+      saveGrant({ name, accountIds }) {
+        const token = random()
+        store.grant(name, accountIds, token)
+        return { token }
+      },
+    })
   return {
     fetch(request) {
       return route({
@@ -40,6 +41,8 @@ export function createCloudApp({ store, env, origin, ...options }) {
       })
     },
     tick,
+    nextAnalytics,
+    syncAnalytics,
     nextBalance,
     syncBalance,
     isPaused,

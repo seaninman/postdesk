@@ -79,7 +79,7 @@ Only the owner can move drafts to Trash, restore them or delete them permanently
 
 Use REST for video to keep large files out of model prompts. Send a binary `POST /v2/media` with the writer authorization header and `Content-Type: video/mp4`. Read the bytes directly from the file. Use the returned numeric `id` as the only member of `media_ids` for that X post. MCP drafts can reference the ID when using the same writer key. A writer needs an X grant. Only one video can upload at a time.
 
-Use an H.264 MP4 with optional AAC audio, up to 100,000,000 bytes and 0.5 seconds to 20 minutes. The file retains embedded metadata. Remove sensitive metadata before upload. The LinkedIn version of a combined draft may have its own images.
+Use an H.264 MP4 with optional AAC audio, up to 100,000,000 bytes (32,000,000 on [Cloudflare SQLite](free-media.md)) and 0.5 seconds to 20 minutes. Files can retain embedded metadata. Remove sensitive metadata before upload. The LinkedIn version of a combined draft may have its own images.
 
 ### Browser draft
 
