@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
-import { api, acct, Avatar, Mark, fmt, Modal, hasVideo, PostMedia, Reference, empty } from './kit'
+import { api, acct, Avatar, Mark, fmt, label, Modal, hasVideo, PostMedia, Reference, empty } from './kit'
 import { DeliveryChoice } from './Handoff'
 // Consumer keys commonly have this shape. X may change formats, so allow
 // an explicit override and never treat a length check as proof of validity.
 const resemblesConsumerKey = (v) => /^[A-Za-z0-9]{25}$/.test(v || '')
 const titles = {
   scope: 'Switch account',
+  trash: 'Move draft to Trash?',
+  purge: 'Delete draft permanently?',
   removeBrowser: 'Remove browser profile?',
   accounts: 'Accounts',
   connect: 'Add account',
@@ -276,7 +278,7 @@ export function Dialogs({
     (state.agents.some((agent) => agent.accountIds.includes(removing.id))
       ? 'Revoke active agent grants for this browser profile first. No access transfers to the API profile.'
       : affected.some((d) => d.status !== 'draft')
-        ? 'Finish pending handoffs and restore archived drafts for this profile first.'
+        ? 'Finish pending handoffs and restore drafts from Archive or Trash for this profile first.'
         : affected.length && !destination
           ? 'Move these drafts to another destination or connect the matching X API account first.'
           : null)
@@ -397,6 +399,38 @@ export function Dialogs({
           <button className="btn secondary full" disabled={busy} onClick={() => open('accounts')}>
             Cancel
           </button>
+        </>
+      )}
+      {(kind === 'trash' || kind === 'purge') && d && (
+        <>
+          <div className="trashSubject">
+            <strong>{label(d)}</strong>
+            <small>{d.targets.map((t) => acct(state, t.accountId).handle).join(' · ')}</small>
+          </div>
+          {kind === 'trash' ? (
+            <p>
+              You can restore this draft from Trash for 30 days. After that, Postdesk deletes it
+              permanently.
+            </p>
+          ) : (
+            <p>
+              This permanently deletes the draft, its activity history and attachments unused by other
+              drafts or posts. You can’t undo this.
+            </p>
+          )}
+          <div className="trashActions">
+            <button type="button" className="btn secondary" disabled={busy} onClick={close}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className={kind === 'purge' ? 'btn destructive' : 'btn primary'}
+              disabled={busy}
+              onClick={() => run(() => change(kind))}
+            >
+              {busy ? 'Working…' : kind === 'purge' ? 'Delete permanently' : 'Move to Trash'}
+            </button>
+          </div>
         </>
       )}
       {kind === 'connect' && (

@@ -62,6 +62,12 @@ The API worker checks every five seconds and runs sequentially. The host must re
 
 To stop pending sends, stop the live process, set `POSTDESK_PAUSED=true` and restart. Inspect the queue and cancel pending schedules. Stop or revoke affected agent keys under **Agents**. Revoke provider access at the network when retiring a connection. A stop cannot recall a request in progress, undo public posts or refund charges. The pause blocks scheduling and sending through provider APIs. It still allows manual browser publishing, OAuth and provider account lookups. Provider lookups can incur charges.
 
+## Trash and retention
+
+The restore window ends 30 days after a draft enters Trash. Postdesk checks for expired drafts at startup and once a minute while running, including when API publishing is paused. If the server is offline at expiry, cleanup runs when it next starts. Archive has no expiration.
+
+Permanent deletion removes the draft, its activity history and attached media that no other saved draft or post references. Postdesk retains a digest of the agent retry key when present to prevent accidental recreation. Existing backups are unaffected. No requests are sent to social networks.
+
 ## Backups
 
 Stop the service or use a consistent SQLite backup. Protect the entire directory for the active mode, including the database, WAL files if present and private agent key files. The provider encryption key is a random 32-byte binary file created at first startup. It defaults to `encryption.key` inside the mode's data directory. To keep the live key separate, set `ENCRYPTION_KEY_FILE` to a new path in a private existing directory before first launch, or supply an existing random 32-byte file.

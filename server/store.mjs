@@ -11,6 +11,8 @@ export const random = () => randomBytes(32).toString('base64url')
 export function check(value, message, status = 422) {
   if (!value) throw Object.assign(new Error(message), { status })
 }
+const retention = 30 * 24 * 60 * 60 * 1000
+const retryHash = (agent, key) => digest(JSON.stringify([agent, key]))
 const chunkSize = 512 * 1024
 const now = () => new Date().toISOString()
 const id = z.number().int().positive()
@@ -79,6 +81,8 @@ export class Store {
    CREATE TABLE IF NOT EXISTS videoChunks(media INTEGER REFERENCES media(id) ON DELETE CASCADE,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(media,part)) WITHOUT ROWID;
    CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY,version INTEGER DEFAULT 1,author TEXT,agent INTEGER,idem TEXT,signature TEXT,data TEXT,status TEXT DEFAULT 'draft',createdAt TEXT,updatedAt TEXT,scheduledAt TEXT,postedAt TEXT,receipts TEXT DEFAULT '[]',error TEXT, UNIQUE(agent,idem));
    CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,draft INTEGER,version INTEGER,action TEXT,actor TEXT,at TEXT);
+   CREATE TABLE IF NOT EXISTS retiredKeys(hash TEXT PRIMARY KEY);
+   CREATE INDEX IF NOT EXISTS trashAge ON drafts(updatedAt) WHERE status='trashed';
    CREATE INDEX IF NOT EXISTS due ON drafts(status,scheduledAt);`)
     const fingerprint = digest(Buffer.concat([key, Buffer.from(live ? 'live' : 'demo')]))
     if (fresh) {
@@ -156,7 +160,7 @@ export class Store {
       )
       check(
         items.every((d) => d.status === 'draft' && d.targets.length === 1 && !d.receipts.length),
-        'Resolve pending handoffs and restore archived drafts first.',
+        'Resolve pending handoffs and restore drafts from Archive or Trash first.',
         409,
       )
       check(
@@ -319,9 +323,27 @@ export class Store {
     check(bytes.length <= 5e6, 'Image exceeds 5 MB after processing')
     return this.insertImage(bytes, mime, alt, agent?.id ?? null)
   }
+  // SQLite can reuse its highest row ID after deletion. A stale tab or
+  // old attachment reference must never resolve to new content.
+  nextId(table) {
+    const live = this.get(
+      table === 'drafts' ? 'SELECT MAX(id) AS id FROM drafts' : 'SELECT MAX(id) AS id FROM media',
+    ).id
+    const retired = this.get('SELECT value FROM config WHERE name=?', 'last-' + table)?.value
+    return Math.max(live ?? 0, Number(retired ?? 0)) + 1
+  }
+  retireId(table, id) {
+    this.run(
+      `INSERT INTO config(name,value) VALUES(?,?)
+      ON CONFLICT(name) DO UPDATE SET value=MAX(CAST(config.value AS INTEGER),CAST(excluded.value AS INTEGER))`,
+      'last-' + table,
+      id,
+    )
+  }
   insertImage(bytes, mime, alt, owner = null) {
     const id = this.run(
-      'INSERT INTO media(agent,mime,alt,bytes) VALUES(?,?,?,?)',
+      'INSERT INTO media(id,agent,mime,alt,bytes) VALUES(?,?,?,?,?)',
+      this.nextId('media'),
       owner,
       mime,
       alt,
@@ -342,7 +364,8 @@ export class Store {
     this.checkVideoGrant(agent)
     return this.tx(() => {
       const id = this.run(
-        "INSERT INTO media(agent,mime,alt) VALUES(?,'video/mp4','')",
+        "INSERT INTO media(id,agent,mime,alt) VALUES(?,?,'video/mp4','')",
+        this.nextId('media'),
         agent?.id ?? null,
       ).lastInsertRowid
       const add = this.db.prepare('INSERT INTO videoChunks VALUES(?,?,?)')
@@ -388,11 +411,24 @@ export class Store {
     return { mime, alt, bytes }
   }
   hydrate({ data, receipts, agent, idem, signature, ...fields }) {
-    return { ...fields, ...JSON.parse(data), agentId: agent, receipts: JSON.parse(receipts) }
+    const purgeAt =
+      fields.status === 'trashed'
+        ? new Date(Date.parse(fields.updatedAt) + retention).toISOString()
+        : undefined
+    return {
+      ...fields,
+      ...JSON.parse(data),
+      ...(purgeAt && { purgeAt }),
+      agentId: agent,
+      receipts: JSON.parse(receipts),
+    }
   }
   drafts(agent) {
     const rows = agent
-      ? this.all('SELECT * FROM drafts WHERE agent=? ORDER BY updatedAt DESC,id DESC', agent.id)
+      ? this.all(
+          "SELECT * FROM drafts WHERE agent=? AND status!='trashed' ORDER BY updatedAt DESC,id DESC",
+          agent.id,
+        )
       : this.all('SELECT * FROM drafts ORDER BY updatedAt DESC,id DESC')
     return rows
       .map((r) => this.hydrate(r))
@@ -400,7 +436,7 @@ export class Store {
   }
   draft(id, agent) {
     const row = this.get('SELECT * FROM drafts WHERE id=?', id)
-    check(row && (!agent || row.agent === agent.id), 'Draft not found', 404)
+    check(row && (!agent || (row.agent === agent.id && row.status !== 'trashed')), 'Draft not found', 404)
     const d = this.hydrate(row)
     check(
       !agent || d.targets.every((t) => agent.accountIds.includes(t.accountId)),
@@ -474,14 +510,25 @@ export class Store {
       signature = digest(JSON.stringify(d))
     if (key) {
       check(agent && typeof key === 'string' && key.length <= 180, 'Invalid idempotency key')
-      const prev = this.get('SELECT id,signature FROM drafts WHERE agent=? AND idem=?', agent.id, key)
+      check(
+        !this.get('SELECT 1 FROM retiredKeys WHERE hash=?', retryHash(agent.id, key)),
+        'This draft was deleted. Use a new key for a new draft.',
+        409,
+      )
+      const prev = this.get(
+        'SELECT id,signature,status FROM drafts WHERE agent=? AND idem=?',
+        agent.id,
+        key,
+      )
       if (prev) {
+        check(prev.status !== 'trashed', 'Draft is in Trash.', 409)
         check(prev.signature === signature, 'Key used for a different draft', 409)
         return this.draft(prev.id, agent)
       }
     }
     const id = this.run(
-      'INSERT INTO drafts(author,agent,idem,signature,data,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO drafts(id,author,agent,idem,signature,data,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?)',
+      this.nextId('drafts'),
       agent?.name || 'You',
       agent?.id ?? null,
       key || null,
@@ -537,13 +584,22 @@ export class Store {
         approve: ['draft', 'failed'],
         cancel: ['scheduled'],
         archive: ['draft'],
-        restore: ['archived'],
+        trash: ['draft', 'archived'],
+        restore: ['archived', 'trashed'],
         edit: ['failed'],
         resume: ['manual'],
         confirm: ['manual'],
       }
       check(Object.hasOwn(from, action), 'Unknown action')
       const d = this.current(id, version, from[action])
+      if (d.status === 'trashed')
+        check(Date.parse(d.purgeAt) > Date.now(), 'The 30-day restore window has ended.', 409)
+      if (action === 'trash' || d.status === 'trashed')
+        check(
+          !d.receipts.length && !d.postedAt && !d.scheduledAt,
+          'Only unpublished drafts can go in Trash.',
+          409,
+        )
       let status = 'draft',
         scheduled = null
       if (action === 'confirm') {
@@ -604,7 +660,7 @@ export class Store {
           for (const other of this.drafts()) {
             if (
               other.id === id ||
-              ['draft', 'archived'].includes(other.status) ||
+              ['draft', 'archived', 'trashed'].includes(other.status) ||
               (other.status === 'failed' && !other.receipts.length)
             )
               continue
@@ -617,6 +673,7 @@ export class Store {
           }
         }
       } else if (action === 'archive') status = 'archived'
+      else if (action === 'trash') status = 'trashed'
       else if (action === 'cancel' && d.receipts.length) status = 'failed'
       else if (d.receipts.length)
         check(false, 'Partially delivered posts cannot be edited. Retry only remaining posts.')
@@ -629,6 +686,41 @@ export class Store {
       )
       return this.event(this.draft(id), action)
     })
+  }
+  purgeDraft(id, version) {
+    return this.tx(() => {
+      const d = this.current(id, version, ['trashed'])
+      check(
+        !d.receipts.length && !d.postedAt && !d.scheduledAt,
+        'Only unpublished drafts can be deleted.',
+        409,
+      )
+      const { agent, idem } = this.get('SELECT agent,idem FROM drafts WHERE id=?', id)
+      if (agent && idem) this.run('INSERT INTO retiredKeys(hash) VALUES(?)', retryHash(agent, idem))
+      this.retireId('drafts', id)
+      this.run('DELETE FROM events WHERE draft=?', id)
+      this.run('DELETE FROM drafts WHERE id=?', id)
+      // Duplicating a draft shares the original media IDs, even across networks.
+      const media = new Set(d.targets.flatMap((t) => t.posts.flatMap((p) => p.mediaIds)))
+      if (media.size) {
+        for (const row of this.all(`SELECT DISTINCT m.value AS id FROM drafts d,
+          json_each(d.data,'$.targets') t, json_each(t.value,'$.posts') p, json_each(p.value,'$.mediaIds') m`))
+          media.delete(row.id)
+        for (const mid of media) {
+          this.retireId('media', mid)
+          this.run('DELETE FROM media WHERE id=?', mid)
+        }
+      }
+      return { deleted: id }
+    })
+  }
+  purgeExpired(time = Date.now()) {
+    const expired = this.all(
+      "SELECT id,version FROM drafts WHERE status='trashed' AND updatedAt<=? AND receipts='[]' AND scheduledAt IS NULL AND postedAt IS NULL",
+      new Date(time - retention).toISOString(),
+    )
+    for (const { id, version } of expired) this.purgeDraft(id, version)
+    return expired.length
   }
   nextSlot(ids) {
     const first = this.account(ids[0]),

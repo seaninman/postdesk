@@ -60,6 +60,8 @@ Use `Authorization: Bearer <agent key>` on every request. Send JSON with `Conten
 
 Use `limit` from 1 to 50 and a nonnegative `offset` for account and draft lists. Defaults are 10 and 0. Lists include `results`, `count`, `limit`, `offset`, and relative `next` and `previous` links. Queue filters are inclusive `start_date` and `end_date` in `YYYY-MM-DD` format. The queue returns occupied items only. A user with account access may have other schedules invisible to this writer.
 
+Only the owner can move drafts to Trash, restore them or delete them permanently. Trashed drafts disappear from agent lists and direct reads return 404. Retrying a text draft with its original idempotency key returns 409 while it is in Trash or after permanent deletion. Stop retrying a discarded draft. Use a new key only for a new assignment.
+
 ### Upload an X video
 
 Use REST for video to keep large files out of model prompts. Send a binary `POST /v2/media` with the writer authorization header and `Content-Type: video/mp4`. Read the bytes directly from the file. Use the returned numeric `id` as the only member of `media_ids` for that X post. MCP drafts can reference the ID when using the same writer key. A writer needs an X grant. Only one video can upload at a time.

@@ -316,6 +316,7 @@ export function createApp({
         if (path === '/api/handoff') return send(store.handoff(id, version))
         if (path === '/api/change') {
           check(!paused || action !== 'approve', 'Publishing paused by the operator', 409)
+          if (action === 'purge') return send(store.purgeDraft(id, version))
           const changed = store.change(id, version, action, at)
           if (action === 'approve' && at === 'now') await tick()
           return send(store.draft(changed.id))
@@ -426,9 +427,15 @@ export function createApp({
     }
   })
   const cleanup = () => {
+    try {
+      store.purgeExpired()
+    } catch {
+      console.error('Trash cleanup failed. Check workspace storage before the next sweep.')
+    }
     for (const map of [flows, sessions, limits])
       for (const [key, value] of map) if ((value.until ?? value) < Date.now()) map.delete(key)
   }
+  cleanup()
   const timer = setInterval(cleanup, 60000)
   timer.unref()
   server.on('close', () => clearInterval(timer))

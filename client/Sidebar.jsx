@@ -12,7 +12,7 @@ import {
   Check,
   PanelLeftClose,
   Layers,
-  Archive,
+  Trash2,
   X,
   UsersRound,
   ArrowLeft,
@@ -128,9 +128,9 @@ export function Sidebar({
         <ChevronsUpDown size={15} />
       </button>
       <div className="tabsrow">
-        {tab === 'Archive' ? (
-          <button onClick={() => setTab('Drafts')}>
-            <ArrowLeft size={16} /> Archive
+        {tab === 'Archive' || tab === 'Trash' ? (
+          <button aria-label="Back to drafts" onClick={() => setTab('Drafts')}>
+            <ArrowLeft size={16} /> {tab}
           </button>
         ) : (
           <div className="tabs">
@@ -156,18 +156,19 @@ export function Sidebar({
           <>
             <div className="veil" onClick={() => toggleMenu(false)} />
             <div className="pop">
-              {['All', 'Agents', 'Mine', 'x', 'linkedin', 'Archive'].map((item, i) => (
+              {['All', 'Agents', 'Mine', 'x', 'linkedin', 'Archive', 'Trash'].map((item, i) => (
                 <button
                   key={item}
                   onClick={() => {
                     toggleMenu(false)
-                    if (item === 'Archive') {
-                      setTab('Archive')
+                    if (item === 'Archive' || item === 'Trash') {
+                      setTab(item)
+                      setQuery('')
                       filterBy('All')
                     } else filterBy(item)
                   }}
                 >
-                  {['All drafts', 'From agents', 'Written by me', 'X', 'LinkedIn', 'Archive'][i]}
+                  {['All drafts', 'From agents', 'Written by me', 'X', 'LinkedIn', 'Archive', 'Trash'][i]}
                   {filter === item && <Check size={15} />}
                 </button>
               ))}
@@ -191,17 +192,24 @@ export function Sidebar({
           })}
         </div>
       )}
-      <button
-        className="new"
-        onClick={() => {
-          filterBy('All')
-          setQuery('')
-          newDraft()
-        }}
-      >
-        <Plus size={17} />
-        New draft<kbd>⌥ N</kbd>
-      </button>
+      {tab === 'Trash' ? (
+        <div className="trashInfo">
+          <Trash2 size={15} />
+          Drafts are deleted after 30 days.
+        </div>
+      ) : (
+        <button
+          className="new"
+          onClick={() => {
+            filterBy('All')
+            setQuery('')
+            newDraft()
+          }}
+        >
+          <Plus size={17} />
+          New draft<kbd>⌥ N</kbd>
+        </button>
+      )}
       <div className="draftlist">
         {filtered.map((d) => {
           const t = d.targets[0],
@@ -230,7 +238,9 @@ export function Sidebar({
                   ))}
                   <span className="clip">{account.handle}</span>
                   <div className="grow" />
-                  {d.status === 'manual' ? (
+                  {d.status === 'trashed' ? (
+                    <span>Deletes {fmt(d.purgeAt, state.zone, 'MMM d')}</span>
+                  ) : d.status === 'manual' ? (
                     <span className="blue">Confirm post</span>
                   ) : d.error ? (
                     <span className="red">Check post</span>
@@ -255,13 +265,15 @@ export function Sidebar({
           <div className="emptylist">
             {filter !== 'All' || query
               ? 'No matches'
-              : tab === 'Archive'
-                ? 'No archived drafts'
-                : tab === 'Queue'
-                  ? 'Your queue is empty'
-                  : tab === 'Posted'
-                    ? 'No posts yet'
-                    : 'No drafts yet'}
+              : tab === 'Trash'
+                ? 'Trash is empty'
+                : tab === 'Archive'
+                  ? 'No archived drafts'
+                  : tab === 'Queue'
+                    ? 'Your queue is empty'
+                    : tab === 'Posted'
+                      ? 'No posts yet'
+                      : 'No drafts yet'}
           </div>
         )}
       </div>
@@ -279,6 +291,16 @@ export function Sidebar({
         <span className={'dot ' + (state.live ? 'live' : '')} />
         {state.live ? (state.paused ? 'API paused' : 'API enabled') : 'Demo workspace'}
         <div className="grow" />
+        {icon(
+          Trash2,
+          'Trash',
+          () => {
+            filterBy('All')
+            setQuery('')
+            setTab('Trash')
+          },
+          { className: tab === 'Trash' ? 'icon blue' : 'icon' },
+        )}
         {icon(Settings2, 'Workspace settings', () => open('settings'))}
       </div>
     </aside>

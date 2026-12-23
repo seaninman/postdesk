@@ -57,6 +57,12 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 
 **API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval for each scheduled or immediate delivery. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
 
+## Delete or recover a draft
+
+Open a draft, choose **Draft actions (•••) → Move to Trash**, and confirm. To delete an archived draft, open **Filter drafts → Archive** first. Use **Archive** to keep a draft indefinitely.
+
+Open **Trash** beside workspace settings in the sidebar. Select a draft and choose **Restore draft** to return it to Drafts within 30 days, or **Delete permanently** and confirm to remove it immediately. Each draft shows its automatic deletion date. Trash only affects unpublished drafts.
+
 ## Give an agent a writing assignment
 
 Open **Agents**, create a writer, and grant only the accounts it needs. The server saves its key in a private file. Give the agent access to that file alone. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.

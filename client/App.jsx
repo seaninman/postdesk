@@ -236,9 +236,12 @@ function App() {
       throw new Error('This draft changed. Close and review the latest version.')
     const next = await api('/api/change', { id: d.id, version: d.version, action, at })
     generation.current++
-    replace(next)
+    if (action === 'purge') {
+      setState((prev) => ({ ...prev, drafts: prev.drafts.filter((row) => row.id !== d.id) }))
+    } else replace(next)
     close()
-    if (action === 'archive') {
+    if (['archive', 'trash', 'purge'].includes(action)) {
+      setIndex(0)
       setActive(
         state.drafts.find(
           (row) =>
@@ -248,23 +251,18 @@ function App() {
         )?.id || null,
       )
     } else focus(next)
-    notify(
-      action === 'confirm'
-        ? 'Recorded your X link'
-        : action === 'resume'
-          ? 'Returned to drafts'
-          : action === 'archive'
-            ? 'Moved to archive'
-            : action === 'approve'
-              ? next.status === 'posted'
-                ? state.live
-                  ? 'Published'
-                  : 'Simulated locally'
-                : next.status === 'scheduled'
-                  ? 'Scheduled'
-                  : 'Check delivery status'
-              : 'Draft updated',
-    )
+    const messages = {
+      trash: 'Moved to Trash · Recover within 30 days',
+      purge: 'Draft deleted permanently',
+      restore: 'Draft restored',
+      confirm: 'Recorded your X link',
+      resume: 'Returned to drafts',
+      archive: 'Moved to archive',
+    }
+    if (action === 'approve') {
+      if (next.status === 'posted') notify(state.live ? 'Published' : 'Simulated locally')
+      else notify(next.status === 'scheduled' ? 'Scheduled' : 'Check delivery status')
+    } else notify(messages[action] ?? 'Draft updated')
     await reload()
   }
   const guardedOpen = safe(async (kind, value) => {
@@ -405,9 +403,11 @@ function App() {
                   ? 'Your queue is empty'
                   : tab === 'Posted'
                     ? 'No posts yet'
-                    : tab === 'Archive'
-                      ? 'No archived drafts'
-                      : 'Start a new draft'}
+                    : tab === 'Trash'
+                      ? 'Trash is empty'
+                      : tab === 'Archive'
+                        ? 'No archived drafts'
+                        : 'Start a new draft'}
             </h2>
             {!state.accounts.length && (
               <p>Connect an X or LinkedIn account to write, review and schedule posts.</p>

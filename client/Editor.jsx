@@ -124,7 +124,7 @@ export function Editor({
               Cancel schedule
             </button>
           )}
-          {d.status === 'archived' && (
+          {['archived', 'trashed'].includes(d.status) && (
             <button className="btn secondary" onClick={() => change('restore')}>
               Restore draft
             </button>
@@ -155,10 +155,12 @@ export function Editor({
                       <ExternalLink size={15} /> Finish in browser
                     </button>
                   )}
-                  <button onClick={duplicate}>
-                    <Copy size={15} />
-                    Duplicate draft
-                  </button>
+                  {d.status !== 'trashed' && (
+                    <button onClick={duplicate}>
+                      <Copy size={15} />
+                      Duplicate draft
+                    </button>
+                  )}
                   <button onClick={() => open('history')}>
                     <Clock3 size={15} />
                     Activity
@@ -169,6 +171,16 @@ export function Editor({
                       Archive draft
                     </button>
                   )}
+                  {(draft || d.status === 'archived') && (
+                    <button className="red" onClick={() => open('trash')}>
+                      <Trash2 size={15} /> Move to Trash
+                    </button>
+                  )}
+                  {d.status === 'trashed' && (
+                    <button className="red" onClick={() => open('purge')}>
+                      <Trash2 size={15} /> Delete permanently
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -176,6 +188,14 @@ export function Editor({
         </div>
         <div className="paper">
           <div className="manuscript">
+            {d.status === 'trashed' && (
+              <div className="note warn trashNotice">
+                <span>Deletes {fmt(d.purgeAt, state.zone, 'MMM d, yyyy · h:mm a ZZZZ')}</span>
+                <button className="red" onClick={() => open('purge')}>
+                  Delete permanently
+                </button>
+              </div>
+            )}
             <input
               aria-label="Draft title"
               className="titleInput"

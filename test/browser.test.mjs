@@ -391,3 +391,27 @@ test('removing a browser profile preserves previous receipts and blocks unresolv
   assert.equal(store.accounts(true)[0].handle, '@one')
   store.db.close()
 })
+
+test('Trash and permanent deletion require owner access and the reviewed version', async (t) => {
+  const store = new Store({ live: true })
+  t.after(() => store.db.close())
+  const password = random(),
+    key = random()
+  const { request } = await http(t, store, { ownerPassword: password })
+  const account = store.addBrowser('Test', '@test')
+  store.grant('Writer', [account], key)
+  const { id, version } = store.create(draft(account))
+  const trash = { id, version, action: 'trash' }
+  const path = '/api/change'
+  const agent = { authorization: 'Bearer ' + key }
+  await request(path, trash, 401)
+  await request('/api/login', { password })
+  await request(path, trash, 403, agent)
+  await request(path, { ...trash, action: 'purge' }, 409)
+  const gone = await request(path, trash)
+  const purge = { id, version: gone.version, action: 'purge' }
+  await request(path, purge, 403, agent)
+  await request(path, { ...purge, version }, 409)
+  assert.deepEqual(await request(path, purge), { deleted: id })
+  await request(path, purge, 404)
+})

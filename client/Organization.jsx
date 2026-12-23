@@ -8,7 +8,9 @@ export function Organization({ state, view, accountId, select, open, button, new
     first = today.startOf('week').plus({ weeks: offset })
   const accounts = state.accounts.filter((a) => !accountId || a.id === accountId)
   const filtered = state.drafts.filter(
-    (d) => d.status !== 'archived' && (!accountId || d.targets.some((t) => t.accountId === accountId)),
+    (d) =>
+      !['archived', 'trashed'].includes(d.status) &&
+      (!accountId || d.targets.some((t) => t.accountId === accountId)),
   )
   const slots = filtered
     .filter((d) => d.planAt || d.scheduledAt || d.postedAt)
