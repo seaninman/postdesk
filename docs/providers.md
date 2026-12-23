@@ -4,7 +4,7 @@
 
 The optional browser workflow needs only a local profile and a browser. Select **Accounts → Add account → Browser**, enter the X name and handle, then select **Add X account**. You can use the same handle in a separate OAuth connection later. The two profiles have independent IDs and agent grants.
 
-For an ordinary post or a reply, select a single X destination and use **Review & publish → Publish to X**. The [X Web Intent](https://docs.x.com/x-for-websites/web-intents/overview) opens a composer in your browser or X app. Postdesk makes no X API call to deliver this draft. **Check the active handle in X.** The local account is your intended destination and cannot control the browser session.
+For an ordinary post, select a single X destination and use **Review & publish → Publish to X**. The [X Web Intent](https://docs.x.com/x-for-websites/web-intents/overview) opens a composer in your browser or X app. Postdesk makes no X API call to deliver this draft. **Check the active handle in X.** The local account is your intended destination and cannot control the browser session.
 
 - **Text and links.** Review the [prefilled content](https://docs.x.com/x-for-websites/post-button/guides/web-intent) in X. If needed, copy it manually. Opening a prefilled link shares the text with X. Browser history may retain it.
 - **Threads and attachments.** Only the first entry can be prefilled. Use **Copy text** for the remaining entries and add them in order in the X composer. Download each file, attach it to the right post and for images use **Copy alt text** for its description.
@@ -12,6 +12,14 @@ For an ordinary post or a reply, select a single X destination and use **Review 
 - **Confirmation.** Click **Post** on X and verify the result. Paste the public link in the form `https://x.com/handle/status/12345` into Postdesk. For a thread use the first post's link. **Confirm posted** records your confirmation once. The server checks the URL format and handle locally. It does not verify publication, content or thread completeness with X.
 
 If the browser blocked the window, allow pop-ups for the Postdesk origin. If you closed the review dialog, find the pending item under **Drafts → Confirm X post**. Check the profile before retrying to avoid a duplicate. Choose **Open X again** to finish posting or **Return to draft** to resume editing.
+
+## Reply previews
+
+The editor, preview and review dialog show the original above the reply. In live mode, opening a saved reply without supplied context requests its public post ID through [X oEmbed](https://docs.x.com/x-for-websites/oembed-api). Postdesk sends no draft text, browser session or OAuth credentials with that request. It extracts plain text and author details and caches successful previews in workspace memory for up to 15 minutes. The date comes from the post ID when available. Private, deleted or restricted posts may be unavailable. Use **View on X** for the full post, media and conversation.
+
+An [agent-supplied preview](agents.md) is stored with the draft and labeled unverified. If it includes a profile photo, the browser requests it from X’s image CDN. Select **Check on X** to request a public preview. Neither source changes the reply target. The original text is excluded from the composer.
+
+With a single X destination, browser profiles and API profiles with first-post API replies disabled use **Reply on X**. Review, then select **Reply on X** again. Verify the active account and reply target. If the composer loses the target, copy your text and reply from the original post instead. Paste the new reply URL into Postdesk and select **Confirm posted**. If API replies are enabled, the browser option is in the draft actions menu.
 
 ## Browser profile removal
 

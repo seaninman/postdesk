@@ -52,6 +52,7 @@ export function Editor({
     draft = d.status === 'draft'
   const browser = state.live && x && d.targets.length === 1
   const browserOnly = browser && a.method === 'browser'
+  const manualReply = browser && t.replyTo && (browserOnly || !state.replies)
   const apiProfile =
     browserOnly &&
     state.accounts.find(
@@ -100,17 +101,28 @@ export function Editor({
           <div className="grow" />
           {draft && (
             <>
-              {!browserOnly && (
+              {!browserOnly && !manualReply && (
                 <button className="btn secondary" onClick={() => open('schedule')}>
                   <CalendarClock size={16} />
                   Schedule
                 </button>
               )}
-              <button className="btn primary" onClick={() => open(browserOnly ? 'handoff' : 'review')}>
-                <span>
-                  Review<span className="reviewText"> &amp; publish</span>
-                </span>
-                <ArrowRight size={15} />
+              <button
+                className="btn primary"
+                onClick={() => open(browserOnly || manualReply ? 'handoff' : 'review')}
+              >
+                {manualReply ? (
+                  <>
+                    Reply on X <MessageSquareReply size={15} />
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      Review<span className="reviewText"> &amp; publish</span>
+                    </span>
+                    <ArrowRight size={15} />
+                  </>
+                )}
               </button>
             </>
           )}
@@ -150,9 +162,9 @@ export function Editor({
               <>
                 <div className="veil" onClick={() => setMenu(false)} />
                 <div className="pop" onClick={() => setMenu(false)}>
-                  {draft && browser && !browserOnly && (
+                  {draft && browser && !browserOnly && !manualReply && (
                     <button onClick={() => open('handoff')}>
-                      <ExternalLink size={15} /> Finish in browser
+                      <ExternalLink size={15} /> {t.replyTo ? 'Reply on X' : 'Finish in browser'}
                     </button>
                   )}
                   {d.status !== 'trashed' && (
@@ -288,6 +300,7 @@ export function Editor({
                 <ArrowRight size={14} />
               </button>
             )}
+            {t.replyTo && <Reference t={t} draftId={d.id} live={state.live} connected />}
             {t.posts.map((p, i) => {
               const count = x ? parseTweet(p.text).weightedLength : p.text.length,
                 max = x ? 280 : 3000
@@ -307,7 +320,7 @@ export function Editor({
                         </span>
                       )}
                     </div>
-                    {i === 0 && <Reference t={t} />}
+                    {i === 0 && !t.replyTo && <Reference t={t} />}
                     <AutoText
                       text={p.text}
                       index={i}
@@ -390,10 +403,10 @@ export function Editor({
             {icon(X, 'Close preview', () => setPreview(false))}
           </div>
           <div className="mock">
-            <Preview state={state} t={t} mobile={mobile} />
+            <Preview state={state} t={t} mobile={mobile} draftId={d.id} />
           </div>
           <div className="previewnote">
-            {browserOnly || d.status === 'manual'
+            {browserOnly || manualReply || d.status === 'manual'
               ? 'Finish posting in X'
               : state.live
                 ? state.paused

@@ -121,7 +121,11 @@ export function Handoff({ state, d, close, change, onFreeze }) {
     }
   }
   return (
-    <Modal title={frozen ? 'Confirm your X post' : 'Review for X'} close={() => !busy && close()} wide>
+    <Modal
+      title={frozen ? 'Confirm your X post' : t.replyTo ? 'Review reply' : 'Review for X'}
+      close={() => !busy && close()}
+      wide
+    >
       <div className="handoff">
         <div className="recipient">
           <Avatar a={a} badge size={40} />
@@ -147,8 +151,11 @@ export function Handoff({ state, d, close, change, onFreeze }) {
             <>
               <b>Check the active account on X</b>
               <p>
-                X uses your current login. Switch to <strong>{a.handle}</strong> if needed, then click{' '}
-                <strong>Post</strong> on X. Postdesk won’t submit it for you.
+                X uses your current login. Switch to <strong>{a.handle}</strong> if needed.{' '}
+                {t.replyTo
+                  ? 'Verify the original post before sending your reply on X. If the reply target is missing, copy your text and reply from the original post.'
+                  : 'Click Post on X to finish.'}{' '}
+                Postdesk won’t submit it for you.
               </p>
             </>
           )}
@@ -192,11 +199,17 @@ export function Handoff({ state, d, close, change, onFreeze }) {
             {t.madeWithAi && <p>Set the AI disclosure on X.</p>}
           </div>
         )}
-        <Reference t={t} />
+        <Reference t={t} draftId={d.id} live={state.live} />
         {t.posts.map((post, i) => (
           <div key={i} className="manualpost">
             <div className="row">
-              <b>{thread ? 'Post ' + (i + 1) + ' of ' + t.posts.length : 'Post text'}</b>
+              <b>
+                {thread
+                  ? 'Post ' + (i + 1) + ' of ' + t.posts.length
+                  : t.replyTo
+                    ? 'Your reply'
+                    : 'Post text'}
+              </b>
               <div className="grow" />
               {post.text && <Clip text={post.text} caption="Copy text" />}
             </div>
@@ -255,7 +268,13 @@ export function Handoff({ state, d, close, change, onFreeze }) {
               onClick={transfer}
               disabled={busy || t.posts.some((p) => !p.text.trim() && !p.mediaIds.length)}
             >
-              {busy ? 'Checking draft…' : t.quoteId ? 'Open original on X' : 'Publish to X'}
+              {busy
+                ? 'Checking draft…'
+                : t.quoteId
+                  ? 'Open original on X'
+                  : t.replyTo
+                    ? 'Reply on X'
+                    : 'Publish to X'}
               <ArrowUpRight size={16} />
             </button>
             {t.posts.some((p) => !p.text.trim() && !p.mediaIds.length) && (

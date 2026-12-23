@@ -1,3 +1,4 @@
+import { replyPreview } from './reply-preview.mjs'
 import { z } from 'zod'
 
 function fail(status, message) {
@@ -27,7 +28,12 @@ const channel = z.strictObject({
 })
 const x = channel.extend({
   posts: z.array(xPost).min(1).max(25).optional(),
-  settings: z.strictObject({ reply_to_url: z.string().max(512).optional() }).optional(),
+  settings: z
+    .strictObject({
+      reply_to_url: z.string().max(512).optional(),
+      reply_preview: replyPreview.optional(),
+    })
+    .optional(),
 })
 const platforms = z.strictObject({
   x: x.optional(),
@@ -103,12 +109,15 @@ function readTargets(input, primary, accounts) {
         fail(422, 'Apply the same X disclosures to every post in the thread.')
       const quoteId = xId(first.quote_post_url)
       const replyTo = xId(config.settings?.reply_to_url)
+      const context = config.settings?.reply_preview
+      if (context && context.id !== replyTo) fail(422, 'The preview must match the reply post ID.')
       if (quoteId && replyTo) fail(422, 'Choose either a reply or a quote.')
       return {
         accountId,
         posts,
         ...(quoteId && { quoteId }),
         ...(replyTo && { replyTo }),
+        ...(context && { replyPreview: context }),
         madeWithAi: !!first.made_with_ai,
         paidPartnership: !!first.paid_partnership,
       }
@@ -169,7 +178,10 @@ function present(draft, accountId, accounts) {
         }),
       })),
       ...(target.replyTo && {
-        settings: { reply_to_url: urlOf(target.replyTo) },
+        settings: {
+          reply_to_url: urlOf(target.replyTo),
+          ...(target.replyPreview && { reply_preview: target.replyPreview }),
+        },
       }),
     }
   }

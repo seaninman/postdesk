@@ -215,3 +215,28 @@ test('cloud login attempt budget survives durable map copies and eviction', asyn
   }
   assert.equal((await request('/api/login', { password: random() })).status, 429)
 })
+
+test('public previews require an owner session and a matching saved reply', async (t) => {
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls++
+    assert.equal(url.hostname, 'publish.x.com')
+    return Response.json({ url: 'https://x.com/parent/status/1234', html: '<p>Original post</p>' })
+  })
+  const { request, store, login } = fixture(t)
+  const accountId = store.addBrowser('One', '@one')
+  const draft = store.create({ targets: [{ accountId, replyTo: '1234', posts: [{ text: 'Private' }] }] })
+  const path = '/api/reply-preview'
+  const body = { draftId: draft.id, id: '1234' }
+  assert.equal((await request(path, body)).status, 401)
+  await login()
+  assert.equal((await request(path, body, { authorization: 'Bearer agent' })).status, 403)
+  assert.equal((await request(path, { ...body, id: '1235' })).status, 409)
+  assert.equal(calls, 0)
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await (await request(path, body)).json(), {
+      preview: { id: '1234', handle: '@parent', text: 'Original post' },
+    })
+  assert.equal(calls, 1)
+  assert.deepEqual(store.draft(draft.id), draft)
+})

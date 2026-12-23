@@ -179,6 +179,39 @@ try {
     ),
   )
   console.log('Passed masked one-time cloud key handoff with a simulated clipboard')
+  const id = '1234567890123456789'
+  const draft = store.create({
+    title: 'Reply via browser',
+    targets: [
+      {
+        accountId: store.accounts().find((a) => a.method === 'api').id,
+        replyTo: id,
+        posts: [{ text: 'Draft reply' }],
+      },
+    ],
+  })
+  let lookups = 0
+  await page.route(origin + '/api/reply-preview', (r) => {
+    assert.deepEqual(r.request().postDataJSON(), { draftId: draft.id, id })
+    return r.fulfill({
+      json: {
+        preview:
+          ++lookups === 1 ? null : { id, handle: '@author', name: 'Author', text: 'Original <img> text' },
+      },
+    })
+  })
+  await page.reload()
+  const original = page.locator('.column .original')
+  await original.getByText('Public preview unavailable.').waitFor()
+  assert.equal(await original.locator('a').getAttribute('href'), 'https://x.com/i/status/' + id)
+  await original.getByText('Retry preview').click()
+  await original.getByText('Original <img> text').waitFor()
+  assert.equal(await original.locator('img').count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Schedule', exact: true }).count(), 0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Reply on X', exact: true }).waitFor()
+  assert.ok(await original.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  console.log('Passed public reply fallback, retry and mobile layout for an API account')
   assert.deepEqual(errors, [])
   console.log(
     'Passed wrong-account protection, OAuth profile selection, delivery opt-in, MP4 preview and simulated API publishing',

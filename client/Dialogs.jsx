@@ -889,6 +889,7 @@ export function Dialogs({
             const fields = new FormData(e.currentTarget)
             const patch = {
               replyTo: undefined,
+              replyPreview: undefined,
               quoteId: undefined,
               madeWithAi: fields.has('ai'),
               paidPartnership: fields.has('paid'),
@@ -901,6 +902,7 @@ export function Dialogs({
                 )
               if (!match) return fail('Enter the full X post URL.')
               patch[type] = match[1]
+              if (type === 'replyTo' && match[1] === t.replyTo) patch.replyPreview = t.replyPreview
             }
             modify(patch)
             close()
@@ -1023,7 +1025,7 @@ export function Dialogs({
                   <Avatar a={ac} size={32} badge />
                   <strong>{ac.handle}</strong> · {ac.platform === 'x' ? 'X' : 'LinkedIn'}
                 </div>
-                <Reference t={tg} />
+                <Reference t={tg} draftId={d.id} live={state.live} />
                 {tg.posts.map((p, i) => (
                   <div key={i} className="reviewpost">
                     <small>
@@ -1057,7 +1059,10 @@ export function Dialogs({
           )}
           {restricted && (
             <div className="note warn">
-              This X action is disabled. Check reply permissions or Enterprise quote access.
+              This action is disabled for API delivery.{' '}
+              {d.targets.some((t) => t.replyTo)
+                ? 'For a browser reply, keep only the X destination on this draft.'
+                : 'Check X Enterprise quote access.'}
             </div>
           )}
           {state.live && d.targets.some((t) => acct(state, t.accountId).platform === 'x') && (

@@ -146,6 +146,19 @@ Use one X account per draft. For another product, write distinct content and cre
 - An optional `plan_at` takes a future ISO 8601 timestamp with a timezone. The result has status `planned` and stays inert. Set `plan_at` to `null` to clear a proposal. The server rejects all `publish_at` fields, including `null` and `"now"`.
 - A title can contain up to 160 characters. A draft can have up to 10 tags of 1 to 40 characters each. X accepts up to 25 draft posts and LinkedIn accepts one. Draft text can be up to 10,000 characters per post. Platform limits apply at approval.
 - `platforms.x.settings.reply_to_url` accepts an X status URL for replies. Alternatively, set `quote_post_url` on the first X post. Use HTTPS status URLs. API availability depends on [provider permissions](providers.md). For X disclosures, set `paid_partnership` and `made_with_ai` consistently across all posts in the thread. The owner must apply disclosures inside X for browser posts.
+- Optionally include `platforms.x.settings.reply_preview` with the original post as plain text. Include the exact numeric post ID as a string, the author’s handle with `@` and the original text. Optional fields are `name`, `created_at` (ISO timestamp with time zone) and `profile_image_url` (HTTPS image under `pbs.twimg.com/profile_images/`). Only supply public content you have permission to save. Omit the preview if you cannot verify the source. Keep the reply itself in `posts[0].text`. See [preview privacy](providers.md#reply-previews).
+
+  ```json
+  {
+    "reply_to_url": "https://x.com/example/status/1234567890123456789",
+    "reply_preview": {
+      "id": "1234567890123456789",
+      "handle": "@example",
+      "name": "Example",
+      "text": "What are you building?"
+    }
+  }
+  ```
 - Upload images with `{"mime":"image/png","base64":"<raw base64>","alt":"Description"}`. JPEG uses `image/jpeg`. Maximum size is 5,000,000 bytes per image and 1,000 characters of alt text. An individual post can include up to four unique `media_ids`, such as `[12,13]`. Only IDs from the same writer work.
 - A PATCH such as `{"version":1,"draft_title":"Updated title"}` leaves other fields unchanged. If supplied, `platforms` replaces **all** target platforms and posts. Edit cross-posts through the X path. Read back the current version before each edit.
 

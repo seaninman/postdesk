@@ -1,4 +1,5 @@
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
+import { replyPreview } from './reply-preview.mjs'
 import { z } from 'zod'
 import twitter from 'twitter-text'
 import { DateTime } from 'luxon'
@@ -18,6 +19,7 @@ const target = z.strictObject({
     .array(z.strictObject({ text: z.string().max(10000), mediaIds: z.array(id).max(4).default([]) }))
     .min(1)
     .max(25),
+  replyPreview: replyPreview.optional(),
   replyTo: z
     .string()
     .regex(/^[1-9]\d{0,19}$/)
@@ -345,6 +347,10 @@ export class WorkspaceStore {
       check(!seen.has(a.platform), 'Choose one account per network')
       seen.add(a.platform)
       check(!(t.replyTo && t.quoteId), 'Choose a reply or a quote')
+      check(
+        !t.replyPreview || t.replyPreview.id === t.replyTo,
+        'The preview must match the reply post ID.',
+      )
       if (a.platform === 'linkedin')
         check(
           t.posts.length === 1 && !t.replyTo && !t.quoteId && !t.madeWithAi && !t.paidPartnership,
@@ -500,6 +506,7 @@ export class WorkspaceStore {
           'Paste the X post URL for ' + account.handle + '.',
         )
         const postId = permalink[2]
+        check(postId !== d.targets[0].replyTo, 'Paste the link to your new reply, not the original post.')
         check(
           !this.get(
             "SELECT 1 FROM drafts, json_each(drafts.receipts) AS r WHERE json_extract(r.value,'$.id')=? LIMIT 1",

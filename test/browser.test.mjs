@@ -220,7 +220,13 @@ test('browser handoff supports manual transfer of quote, reply, thread and media
     { targets: [{ ...target(id, 'Reply'), replyTo: '1234' }] },
     resumed.version,
   )
-  assert.equal(store.handoff(d.id, edited.version).targets[0].replyTo, '1234')
+  const pending = store.handoff(d.id, edited.version)
+  assert.equal(pending.targets[0].replyTo, '1234')
+  assert.throws(
+    () => store.change(d.id, pending.version, 'confirm', 'https://x.com/writer/status/1234'),
+    /original post/,
+  )
+  assert.equal(store.draft(d.id).status, 'manual')
   store.db.close()
 })
 

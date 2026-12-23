@@ -240,15 +240,29 @@ try {
     platforms: {
       x: {
         posts: [{ text: 'Thanks for the feedback.' }],
-        settings: { reply_to_url: 'https://x.com/north_test/status/45454545' },
+        settings: {
+          reply_to_url: 'https://x.com/north_test/status/45454545',
+          reply_preview: {
+            id: '45454545',
+            handle: '@north_test',
+            name: 'North',
+            text: 'Original text from the writer.',
+          },
+        },
       },
     },
   })
   await page.reload()
-  await click('Review & publish')
+  await page.locator('.column .original').getByText('Original text from the writer.').waitFor()
+  await page
+    .locator('.column .original')
+    .getByText(/Unverified/)
+    .waitFor()
+  await click('Reply on X')
+  await dialog.getByText('Original text from the writer.').waitFor()
   const [replyPopup] = await Promise.all([
     context.waitForEvent('page', { timeout: 7000 }),
-    click('Publish to X'),
+    dialog.getByRole('button', { name: 'Reply on X', exact: true }).click(),
   ])
   await replyPopup.waitForURL('https://x.com/intent/tweet?*', { timeout: 7000 })
   assert.equal(intents.length, 2)
@@ -256,7 +270,7 @@ try {
   assert.equal(intents[1].searchParams.get('text'), 'Thanks for the feedback.')
   await replyPopup.close()
   await click('Return to draft')
-  await button('Review & publish').waitFor()
+  await button('Reply on X').waitFor()
   const resumed = await agent(path + '/' + reply.id)
   assert.equal(resumed.status, 'draft')
   assert.equal(resumed.published_at, null)

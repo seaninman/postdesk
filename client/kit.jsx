@@ -171,20 +171,141 @@ export function PostMedia({ post, state, remove }) {
     </div>
   ) : null
 }
-export function Reference({ t }) {
-  if (!t.replyTo && !t.quoteId) return null
+// Share one request between the editor, preview and review dialog. Keep public content
+// out of localStorage, autosave, and the post being sent.
+const pendingReplies = new Map()
+function requestOriginal(draftId, id) {
+  const key = draftId + ':' + id
+  if (!pendingReplies.has(key)) {
+    const task = api('/api/reply-preview', { draftId, id })
+      .then(({ preview }) => (preview?.id === id ? preview : null))
+      .catch(() => null)
+      .finally(() => pendingReplies.delete(key))
+    pendingReplies.set(key, task)
+  }
+  return pendingReplies.get(key)
+}
+
+function postTime(id, fallback) {
+  // X snowflake IDs encode the creation time in their high bits.
+  const ms = Number(BigInt(id) >> 22n) + 1288834974657
+  if (id.length >= 15 && ms <= Date.now()) return new Date(ms).toISOString()
+  return fallback
+}
+
+function Original({ t, draftId, live, connected }) {
+  const id = t.replyTo
+  const supplied = t.replyPreview?.id === id ? t.replyPreview : null
+  const [result, setResult] = React.useState(undefined)
+  const [attempt, retry] = React.useState(0)
+  const [expanded, expand] = React.useState(false)
+  const lookup = live && (!supplied || attempt > 0)
+  useEffect(() => {
+    if (!lookup) return
+    let current = true
+    setResult(undefined)
+    // Give the editor a chance to save a just-changed reference.
+    const timer = setTimeout(
+      () =>
+        requestOriginal(draftId, id).then((value) => {
+          if (current) setResult(value)
+        }),
+      650,
+    )
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [id, draftId, lookup, attempt])
+  const p = result || supplied
+  const time = postTime(id, p?.created_at)
+  const loading = lookup && result === undefined
+  const long = p && (p.text.length > 460 || p.text.split('\n').length > 8)
+  const avatar = p && {
+    id: 0,
+    name: p.name || p.handle.slice(1),
+    handle: '',
+    photo: !result ? supplied?.profile_image_url : undefined,
+  }
+  return (
+    <section aria-label="Original X post" className={'original' + (connected ? ' connected' : '')}>
+      <div className="spine">
+        {avatar ? (
+          <Avatar a={avatar} size={40} />
+        ) : (
+          <span className="originalMark">
+            <Mark size={17} />
+          </span>
+        )}
+      </div>
+      <div className="originalBody">
+        <div className="originalMeta">
+          <strong dir="auto">{p?.name || p?.handle || 'Original post'}</strong>
+          {p?.name && <span>{p.handle}</span>}
+          {time && (
+            <time dateTime={time} title={new Date(time).toLocaleString()}>
+              {new Date(time).toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                year: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </time>
+          )}
+          <a
+            href={'https://x.com/i/status/' + id}
+            target="_blank"
+            rel="noreferrer"
+            title={'Open X post ' + id}
+          >
+            View on X <ArrowUpRight size={13} />
+          </a>
+        </div>
+        {p && (
+          <div className={'originalText' + (long && !expanded ? ' folded' : '')} dir="auto">
+            {p.text}
+          </div>
+        )}
+        {long && (
+          <button type="button" onClick={() => expand(!expanded)} aria-expanded={expanded}>
+            {expanded ? 'Show less' : 'Show full post'}
+          </button>
+        )}
+        <div className="originalSource" role="status">
+          {p && !result && <span>Supplied with draft · Unverified</span>}
+          {loading
+            ? 'Loading original from X…'
+            : lookup && !result
+              ? 'Public preview unavailable.'
+              : !p
+                ? 'Preview unavailable in simulation.'
+                : null}
+          {live && !loading && !result && (
+            <button type="button" onClick={() => retry(attempt + 1)}>
+              {attempt || !supplied ? 'Retry preview' : 'Check on X'}
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+export function Reference({ t, draftId, live, connected = false }) {
+  if (t.replyTo) return <Original key={draftId + ':' + t.replyTo} {...{ t, draftId, live, connected }} />
+  if (!t.quoteId) return null
   return (
     <a
       className="reference"
-      href={'https://x.com/i/status/' + (t.replyTo || t.quoteId)}
+      href={'https://x.com/i/status/' + t.quoteId}
       target="_blank"
       rel="noreferrer"
     >
-      {t.replyTo ? 'Reply to' : 'Quote'} X post {t.replyTo || t.quoteId} <ArrowUpRight size={13} />
+      Quote X post {t.quoteId} <ArrowUpRight size={13} />
     </a>
   )
 }
-export function Preview({ state, t, mobile }) {
+export function Preview({ state, t, mobile, draftId }) {
   const a = acct(state, t.accountId),
     x = a.platform === 'x'
   return (
@@ -204,6 +325,7 @@ export function Preview({ state, t, mobile }) {
           <Mark platform="linkedin" size={24} /> Home
         </div>
       )}
+      {t.replyTo && <Reference t={t} draftId={draftId} live={state.live} connected />}
       {t.posts.map((p, i) => (
         <div className="feedpost" key={i}>
           <div className="profile">
@@ -221,7 +343,7 @@ export function Preview({ state, t, mobile }) {
             <MoreHorizontal size={17} />
           </div>
           <div className="postcopy">
-            {i === 0 && <Reference t={t} />}
+            {i === 0 && !t.replyTo && <Reference t={t} />}
             <div className="copy">
               {p.text ||
                 (!p.mediaIds.length && <span className="muted">Your post will appear here.</span>)}

@@ -1,3 +1,4 @@
+import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
 import { routeAgent } from './agents.mjs'
@@ -9,7 +10,7 @@ export const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: blob: https://pbs.twimg.com/profile_images/; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
 
 export function createRouter({
@@ -28,6 +29,7 @@ export function createRouter({
   serveAsset,
   immediate = true,
 }) {
+  const publicReply = publicReplies()
   const secure = new URL(origin).protocol === 'https:'
   const { providers, saveX } = workspaceProviders(store, env, customProviders)
   const deliveryLocked = pauseOverride !== undefined
@@ -149,6 +151,20 @@ export function createRouter({
           idempotencyKey: req.headers['idempotency-key'],
         }),
       )
+    }
+    if (path === '/api/reply-preview' && !read) {
+      check(
+        live && Number.isSafeInteger(body.draftId) && typeof body.id === 'string',
+        'Invalid reference',
+        404,
+      )
+      const linked = () => store.draft(body.draftId).targets.some((t) => t.replyTo === body.id)
+      check(linked(), 'Reply target changed', 409)
+      limit('reply-preview', 90)
+      const preview = await publicReply(body.id)
+      recheck()
+      check(linked(), 'Reply target changed', 409)
+      return send({ preview })
     }
     if (path === '/api/setup' && read) return send({ required: owner.required() })
     if ((path === '/api/login' || path === '/api/setup') && !read && live) {

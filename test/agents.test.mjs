@@ -209,20 +209,32 @@ test('X threads preserve image IDs, disclosures, replies, and first-post quotes'
     { text: 'B', made_with_ai: true },
   ]
   const create = (x) => request('POST', '/1/drafts', { platforms: { x } })
+  const preview = { id: '1234567890123456789', handle: '@test', text: 'Parent' }
   const reply = await create({
     posts,
-    settings: { reply_to_url: url + '?s=1' },
+    settings: { reply_to_url: url + '?s=1', reply_preview: preview },
   })
   assert.equal(items[0].targets[0].replyTo, '1234567890123456789')
   assert.deepEqual(items[0].targets[0].posts[0].mediaIds, [10, 11])
   assert.match(reply.platforms.x.settings.reply_to_url, /\/status\/1234567890123456789$/)
   assert.equal(reply.platforms.x.posts[1].made_with_ai, true)
+  assert.deepEqual(reply.platforms.x.settings.reply_preview, preview)
+  assert.deepEqual(items[0].targets[0].replyPreview, preview)
   await create({ posts: [{ text: 'Quote', quote_post_url: url }] })
   assert.equal(items[1].targets[0].quoteId, '1234567890123456789')
   for (const x of [
     {
       posts: [{ text: 'A', quote_post_url: url }],
       settings: { reply_to_url: url },
+    },
+    { posts, settings: { reply_preview: preview } },
+    { posts, settings: { reply_to_url: url, reply_preview: { ...preview, id: '1111' } } },
+    {
+      posts,
+      settings: {
+        reply_to_url: url,
+        reply_preview: { ...preview, profile_image_url: 'https://third.example/pixel.png' },
+      },
     },
     { posts: [{ text: 'A' }, { text: 'B', quote_post_url: url }] },
     { posts: [{ text: 'A', media_ids: [10, '10'] }] },

@@ -42,6 +42,12 @@ For a separate sandbox with fictional accounts, run `npm run demo` instead of `n
 
 **Upgrading a browser profile?** Use the **Connect** link in its draft to check the handle during authorization. The API profile has a separate ID. Use **Choose destinations** to move an existing draft to the matching API profile. Review agent permissions separately. Browser drafts and grants do not migrate automatically.
 
+## Review a reply
+
+Open an agent's reply draft, or choose **Reply, quote or add disclosures → Reply** and paste the original X link. Postdesk shows the original above your reply when available. Check **View on X** if context is missing or marked unverified.
+
+With a single X destination and API replies disabled, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Paste your new reply link back into Postdesk to confirm. See [preview privacy and reply limits](docs/providers.md#reply-previews).
+
 ## Publish manually in the browser
 
 1. Choose **Accounts → Add account → Browser**. Enter the display name and X handle for a product you manage. Select **Add X account**. Repeat for each product. Browser profiles are local labels. Adding one does not sign you in to X.

@@ -215,3 +215,32 @@ test('the button deployment fails closed with missing secrets and rejects altern
   await start()
   assert.equal((await dispatch(hosted)).status, 404)
 })
+
+test('workerd loads public reply context without passing the owner session or draft text', async (t) => {
+  let count = 0
+  const { start, request, login } = fixture(t, async (r) => {
+    count++
+    const u = new URL(r.url)
+    assert.equal(u.origin + u.pathname, 'https://publish.x.com/oembed')
+    assert.equal(u.searchParams.get('url'), 'https://x.com/i/status/1234')
+    assert.equal(r.method, 'GET')
+    assert.ok(!r.headers.has('cookie') && !r.headers.has('authorization') && !r.body)
+    return Response.json({ url: 'https://x.com/parent/status/1234', html: '<p>Public context</p>' })
+  })
+  await start()
+  await login()
+  const { id: accountId } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Fixture',
+    handle: '@fixture',
+  })
+  const { id: draftId } = await request('/api/create', {
+    data: { targets: [{ accountId, replyTo: '1234', posts: [{ text: 'Private reply' }] }] },
+  })
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await request('/api/reply-preview', { draftId, id: '1234' }), {
+      preview: { id: '1234', handle: '@parent', text: 'Public context' },
+    })
+  assert.equal(count, 1)
+})

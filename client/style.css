@@ -1837,3 +1837,118 @@ button[aria-pressed='true'] .radio {
 .btn.destructive:hover {
   background: #a3212d;
 }
+
+.original {
+  display: flex;
+  gap: 13px;
+  color: var(--soft);
+  min-width: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.original.connected {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.original.connected .spine:after {
+  content: '';
+  position: absolute;
+  top: 46px;
+  bottom: 6px;
+  left: 50%;
+  border-left: 2px solid #dfe5ee;
+}
+.originalBody {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connected .originalBody {
+  padding-bottom: 22px;
+  min-height: 72px;
+}
+.originalMark {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #f0f3f8;
+  color: #47556c;
+}
+.originalMeta,
+.originalSource {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.originalMeta strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.originalMeta a,
+.originalBody button {
+  font-size: 12px;
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  color: #305ad3;
+  text-decoration: none;
+  padding: 0;
+  font-weight: 520;
+}
+.originalMeta a {
+  margin-left: auto;
+}
+.originalMeta a:hover,
+.originalBody button:hover {
+  text-decoration: underline;
+}
+.originalText {
+  white-space: pre-wrap;
+  line-height: 1.55;
+  color: #354055;
+  font-size: 15px;
+  margin-top: 5px;
+}
+.originalText.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.originalSource:not(:empty) {
+  margin-top: 6px;
+}
+.device .original {
+  padding: 16px 16px 0;
+  gap: 10px;
+}
+.device .original.connected .spine:after {
+  bottom: -10px;
+}
+.device .originalText,
+.handoff .originalText,
+.reviewblock .originalText {
+  font-size: 14px;
+}
+@media (max-width: 650px) {
+  .original {
+    gap: 9px;
+  }
+  .originalMark {
+    width: 32px;
+    height: 32px;
+  }
+  .original.connected .spine:after {
+    top: 38px;
+  }
+  .originalMeta a {
+    margin-left: 0;
+  }
+}
