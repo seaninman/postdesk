@@ -129,7 +129,7 @@ export class Workspace extends DurableObject {
     try {
       await this.app.syncAnalytics()
     } catch {
-      console.error('Could not check the X analytics schedule.')
+      console.error('Could not check the analytics schedule.')
     }
     try {
       await this.store.collect()

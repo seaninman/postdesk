@@ -142,6 +142,9 @@ try {
   await page.goto(origin)
   await page.getByLabel('Owner password').fill(ownerPassword)
   await click('Sign in')
+  await page.locator('.insights').waitFor()
+  assert.equal(analyticsCalls, 0)
+  await click('Write')
   const connect = async () => {
     await click('Connect @south_test to the X API')
     await click('Continue to provider')
@@ -218,6 +221,75 @@ try {
     { accessToken, expiresAt: Date.now() + 3600000 },
   )
   await page.reload()
+  await click('LinkedIn')
+  await dialog.waitFor({ state: 'detached' })
+  await page.getByText(origin + '/oauth/linkedin-analytics/callback').waitFor()
+  assert.equal(await page.getByLabel('Analytics client secret').getAttribute('type'), 'password')
+  assert.equal(analyticsCalls, 0)
+  const stub = origin + '/api/linkedin-analytics?*'
+  await page.route(stub, (route) => {
+    const days = Number(new URL(route.request().url()).searchParams.get('days'))
+    const sample = {
+      impressions: 120,
+      reactions: 6,
+      reposts: 1,
+      comments: 2,
+      engagementRate: 7.5,
+      newFollowers: 3,
+      engagements: 9,
+    }
+    const series = Array.from({ length: days }, (_, i) => ({
+      ...sample,
+      day: new Date(Date.now() - (days - i) * 86400000).toISOString().slice(0, 10),
+    }))
+    return route.fulfill({
+      json: {
+        connected: true,
+        expires: Date.now() + 86400000,
+        remaining: 1,
+        lastAt: Date.now(),
+        report: {
+          totals: sample,
+          series,
+          followers: 2700,
+          reach: 80,
+          profileViews: 9,
+          suggestedTimes: [],
+          posts: [
+            {
+              ...sample,
+              text: 'LinkedIn sample',
+              accountId: memberId,
+              id: 'urn:li:share:120',
+              url: 'https://www.linkedin.com/feed/update/urn:li:share:120/',
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+      },
+    })
+  })
+  await page.goto(origin + '/?connection=insights&member=' + memberId)
+  await page.locator('.insTable').getByText('LinkedIn sample').waitFor()
+  await page.getByLabel('Chart metric').selectOption('reactions')
+  await page.getByRole('slider', { name: 'Reactions by day' }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('LinkedIn date range').selectOption('7')
+  await page.locator('.insBar').nth(6).waitFor()
+  assert.equal(await page.locator('.insBar').count(), 7)
+  assert.ok(
+    await page.locator('.insights .orgbody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  )
+  assert.equal(await button('CSV').count(), 0)
+  await page.setViewportSize({ width: 1320, height: 920 })
+  await page.unroute(stub)
+  await page.reload()
+  await page.locator('.insights').waitFor()
+  assert.equal(analyticsCalls, 0)
+  console.log(
+    'Passed Analyze landing, LinkedIn setup, simulated OAuth return, mobile report and saved-only reads',
+  )
+  await click('Write')
   await click('Accounts')
   await click('Refresh LinkedIn photo for Test Member')
   await dialog.locator('img[src^="/api/photos/' + memberId + '?"]').evaluate((img) => img.decode())
@@ -315,6 +387,7 @@ try {
     })
   })
   await page.reload()
+  await click('Write')
   const original = page.locator('.column .original')
   await original.getByText('Public preview unavailable.').waitFor()
   assert.equal(await original.locator('a').getAttribute('href'), 'https://x.com/i/status/' + id)

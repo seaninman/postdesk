@@ -62,6 +62,7 @@ try {
   const page = await ctx.newPage()
   page.setDefaultTimeout(5000)
   await page.goto(origin, { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: 'Write', exact: true }).click()
   await page.locator('article').first().waitFor()
   await page.evaluate(() => document.fonts.ready)
   const button = (name) => page.getByRole('button', { name, exact: true }).click()

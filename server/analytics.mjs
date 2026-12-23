@@ -51,7 +51,7 @@ function aggregate(posts, followers = null, followerGrowth = null) {
   data.conversionRate = pct(followerGrowth, data.profileVisits)
   return data
 }
-function suggestions(posts) {
+export function suggestions(posts) {
   const groups = new Map()
   for (const p of posts) {
     if (p.engagementRate == null) continue

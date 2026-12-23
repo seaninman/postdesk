@@ -1,3 +1,4 @@
+import { linkedInAnalytics } from './linkedin-analytics.mjs'
 import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
@@ -39,6 +40,7 @@ export function createRouter({
   const usage = usageMeter(store)
   const { providers, saveX, saveLinkedIn } = workspaceProviders(store, env, customProviders, usage.record)
   const analytics = analyticsMeter(store, providers, usage.record)
+  const insights = linkedInAnalytics(store, providers.linkedInMetrics, origin, flows)
   const deliveryLocked = pauseOverride !== undefined
   let linkedInRevision = 0
   let paused =
@@ -256,6 +258,23 @@ export function createRouter({
       headers.set('Set-Cookie', 'pd_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax')
       return send({ ok: true })
     }
+    if (read && path === '/oauth/linkedin-analytics/callback') {
+      const id = await insights.finish(url, session, recheck)
+      return redirect('/?connection=insights&member=' + (id || 'failed'))
+    }
+    if (path === '/api/linkedin-analytics') {
+      if (read)
+        return send(
+          insights.report(
+            Number(url.searchParams.get('accountId')),
+            Number(url.searchParams.get('days') ?? 30),
+          ),
+        )
+      if (body.action === 'connect') limit('linkedin-insights', 6)
+      const result = await insights.update(body, session, recheck)
+      recheck()
+      return send(result)
+    }
     const oauth = /^\/oauth\/(x|linkedin)\/callback$/.exec(path)
     if (oauth && read && live) {
       const state = digest(url.searchParams.get('state') || ''),
@@ -295,15 +314,15 @@ export function createRouter({
       return redirect('/?connection=success')
     }
     if (path === '/api/analytics') {
-      if (read)
-        return send(
-          analytics.report({
-            days: Number(url.searchParams.get('days') ?? 30),
-            accountId: url.searchParams.has('accountId')
-              ? Number(url.searchParams.get('accountId'))
-              : null,
-          }),
-        )
+      if (read) {
+        const report = analytics.report({
+          days: Number(url.searchParams.get('days') ?? 30),
+          accountId: url.searchParams.has('accountId') ? Number(url.searchParams.get('accountId')) : null,
+        })
+        // Plan requests the combined account-keyed suggestion map with no filters.
+        if (!url.search) Object.assign(report.suggestedTimes, insights.suggestedTimes())
+        return send(report)
+      }
       await analytics.update(body, recheck)
       recheck()
       return send(analytics.summary())
@@ -536,8 +555,17 @@ export function createRouter({
     tick,
     isPaused,
     cleanup,
-    nextAnalytics: analytics.due,
-    syncAnalytics: analytics.tick,
+    nextAnalytics: () => {
+      const times = [analytics.due(), insights.due()].filter(Boolean)
+      return times.length ? Math.min(...times) : null
+    },
+    syncAnalytics: async () => {
+      try {
+        await analytics.tick()
+      } finally {
+        await insights.tick()
+      }
+    },
     nextBalance: usage.due,
     syncBalance: () => usage.refresh(providers),
   }

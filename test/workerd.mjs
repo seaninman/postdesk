@@ -538,3 +538,94 @@ test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive
   })
   await request('/api/linkedin-app', pair, 409)
 })
+
+test('LinkedIn analytics authorization survives eviction, remains owner-only and isolated from publishing', async (t) => {
+  const write = random(),
+    read = random(),
+    clientSecret = random()
+  const path = '/api/linkedin-analytics'
+  let calls = 0,
+    denied = true
+  const { start, login, request } = fixture(t, async (req) => {
+    if (req.url === 'https://www.linkedin.com/oauth/v2/accessToken') {
+      const data = new URLSearchParams(await req.text())
+      const analytics = data.get('redirect_uri') === origin + '/oauth/linkedin-analytics/callback'
+      if (analytics) assert.ok(data.get('client_secret') === clientSecret)
+      return Response.json({
+        access_token: analytics ? read : write,
+        expires_in: 7200,
+        scope: analytics
+          ? denied
+            ? 'r_member_profileAnalytics'
+            : 'r_member_postAnalytics,r_member_profileAnalytics'
+          : 'openid profile w_member_social',
+      })
+    }
+    if (req.url === 'https://api.linkedin.com/v2/userinfo') {
+      assert.equal(req.headers.get('authorization'), 'Bearer ' + write)
+      return Response.json({ sub: 'M1', name: 'Member' })
+    }
+    assert.ok(
+      /^https:\/\/api\.linkedin\.com\/rest\/member(CreatorPostAnalytics|FollowersCount)\?/.test(req.url),
+    )
+    assert.equal(req.method, 'GET')
+    assert.ok(req.headers.get('authorization') === 'Bearer ' + read)
+    calls++
+    if (req.url.endsWith('memberFollowersCount?q=me'))
+      return Response.json({ elements: [{ memberFollowersCount: 72 }] })
+    return Response.json({ elements: [] })
+  })
+  await start()
+  await request(path + '?accountId=1', null, 401)
+  await login()
+  await request('/api/linkedin-app', { clientId: random(), clientSecret: random() })
+  const oauth = new URL((await request('/api/connect', { platform: 'linkedin' })).link)
+  await request(
+    '/oauth/linkedin/callback?code=fixture&state=' + oauth.searchParams.get('state'),
+    null,
+    303,
+  )
+  const { token } = await request('/api/grant', { name: 'Writer', accountIds: [1] })
+  const query = path + '?accountId=1&days=7'
+  const body = { accountId: 1, action: 'connect', clientId: random(), clientSecret, confirm: true }
+  await request(query, null, 403, token)
+  await request(path, body, 403, token)
+  await request(path, { ...body, confirm: false }, 422)
+  const connect = async () => {
+    const u = new URL((await request(path, body)).link)
+    assert.equal(u.searchParams.get('scope'), 'r_member_postAnalytics r_member_profileAnalytics')
+    assert.equal(u.searchParams.get('redirect_uri'), origin + '/oauth/linkedin-analytics/callback')
+    assert.ok(!u.href.includes(clientSecret))
+    return '/oauth/linkedin-analytics/callback?code=fixture&state=' + u.searchParams.get('state')
+  }
+  assert.equal(await request(await connect(), null, 303), '/?connection=insights&member=failed')
+  assert.ok(!(await request(query)).connected)
+  denied = false
+  const callback = await connect()
+  await start()
+  assert.equal(await request(callback, null, 303), '/?connection=insights&member=1')
+  await request(callback, null, 403)
+  const settings = await request(query)
+  assert.ok(settings.connected && !settings.nextAt && !settings.report)
+  assert.equal(calls, 0)
+  const refresh = { accountId: 1, action: 'refresh' }
+  await request(path, refresh, 403, token)
+  await request(path, refresh)
+  await start()
+  const data = await request(query)
+  assert.equal(data.report.followers, 72)
+  assert.equal(data.report.series.length, 7)
+  assert.equal(calls, 12)
+  await request(path, refresh)
+  await request(path, refresh, 429)
+  assert.equal(calls, 24)
+  const state = await request('/api/state')
+  for (const secret of [read, write, clientSecret])
+    assert.ok(!JSON.stringify([data, state]).includes(secret))
+  assert.deepEqual(state.agents[0].accountIds, [1])
+  assert.equal(state.accounts.length, 1)
+  assert.equal(state.drafts.length, 0)
+  await request(path, { accountId: 1, action: 'disconnect', confirm: true })
+  assert.equal((await request(query)).report, null)
+  assert.equal((await request('/api/state')).accounts.length, 1)
+})

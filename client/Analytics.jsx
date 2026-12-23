@@ -11,8 +11,9 @@ import {
 import { acct, api, Avatar, fmt, Modal } from './kit'
 import { PublishingActivity } from './Organization'
 import './analytics.css'
+import { LinkedInPanel, liLabels } from './LinkedInPanel'
 
-const labels = {
+const defaultLabels = {
   impressions: 'Impressions',
   engagements: 'Engagements',
   engagementRate: 'Engagement rate',
@@ -50,7 +51,7 @@ function value(k, n) {
 const timestamp = (ms, zone) =>
   ms ? DateTime.fromMillis(ms, { zone }).toFormat('LLL d, h:mm a') : 'No data yet'
 
-function Trend({ report }) {
+function Trend({ report, labels = defaultLabels, note }) {
   const [key, metric] = useState('impressions')
   const [hover, point] = useState(null)
   const { totals, series } = report
@@ -63,11 +64,12 @@ function Trend({ report }) {
   const shown = series[active]
   const height = (v) => (100 * (v - min)) / (max - min)
   const hint =
-    key === 'followers' || key === 'followerGrowth'
+    note ||
+    (key === 'followers' || key === 'followerGrowth'
       ? 'Follower growth uses the change between complete snapshots. Missing days stay blank.'
       : key === 'conversionRate'
         ? 'Estimated conversion divides net follower growth by profile clicks. Attribution is approximate.'
-        : 'Latest totals grouped by post date. Blank days have no data for this metric.'
+        : 'Latest totals grouped by post date. Blank days have no data for this metric.')
   return (
     <section className="insChart">
       <div className="insMetrics">
@@ -188,7 +190,7 @@ function exportPosts(rows, state) {
     return '"' + (/^[\s\u0000-\u001f]*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"'
   }
   const records = [
-    ['Account', 'Date (UTC)', 'URL', 'Excerpt', ...postFields.map((k) => labels[k])],
+    ['Account', 'Date (UTC)', 'URL', 'Excerpt', ...postFields.map((k) => defaultLabels[k])],
     ...rows.map((p) => [
       acct(state, p.accountId)?.handle,
       p.createdAt,
@@ -209,7 +211,8 @@ function exportPosts(rows, state) {
   setTimeout(() => URL.revokeObjectURL(href), 1000)
 }
 
-function Ranking({ report, state }) {
+function Ranking({ report, state, linkedin = false }) {
+  const labels = linkedin ? liLabels : defaultLabels
   const [sort, order] = useState('impressions')
   const [filter, search] = useState('')
   const [count, expand] = useState(10)
@@ -217,7 +220,13 @@ function Ranking({ report, state }) {
     .filter((p) => p.text.toLowerCase().includes(filter.trim().toLowerCase()))
     .sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1))
   const fields = [
-    ...new Set([sort, 'impressions', 'engagementRate', 'likes', 'replies', 'reposts']),
+    ...new Set([
+      sort,
+      'impressions',
+      'engagementRate',
+      ...(linkedin ? ['reactions', 'comments'] : ['likes', 'replies']),
+      'reposts',
+    ]),
   ].slice(0, 5)
   return (
     <section className="insList">
@@ -230,20 +239,24 @@ function Ranking({ report, state }) {
           onChange={(e) => search(e.target.value)}
         />
         <select aria-label="Rank posts by" value={sort} onChange={(e) => order(e.target.value)}>
-          {postFields.map((k) => (
-            <option value={k} key={k}>
-              {labels[k]}
-            </option>
-          ))}
+          {(linkedin ? Object.keys(liLabels).filter((k) => k !== 'newFollowers') : postFields).map(
+            (k) => (
+              <option value={k} key={k}>
+                {labels[k]}
+              </option>
+            ),
+          )}
         </select>
-        <button
-          className="btn secondary"
-          onClick={() => exportPosts(rows, state)}
-          disabled={!rows.length}
-        >
-          <Download size={15} />
-          CSV
-        </button>
+        {!linkedin && (
+          <button
+            className="btn secondary"
+            onClick={() => exportPosts(rows, state)}
+            disabled={!rows.length}
+          >
+            <Download size={15} />
+            CSV
+          </button>
+        )}
       </div>
       {report.totals.posts > report.posts.length && (
         <p>Showing the 100 posts with the most impressions in this period.</p>
@@ -270,7 +283,7 @@ function Ranking({ report, state }) {
                         <small>
                           {a?.handle} · {fmt(p.createdAt, state.zone)} <ArrowUpRight size={13} />
                         </small>
-                        <span>{p.text || 'View on X'}</span>
+                        <span>{p.text || (linkedin ? 'View on LinkedIn' : 'View on X')}</span>
                       </span>
                     </a>
                   </td>
@@ -439,6 +452,38 @@ function Budget({ settings, state, summary, scope, close, complete }) {
   )
 }
 
+function BestTimes({ suggestions, state }) {
+  return (
+    <div className="insTimes">
+      <h2>
+        <CalendarClock size={18} /> Best times to post
+      </h2>
+      <p>
+        {state.zone} · Ranked by engagement rate for weekday hours with at least two sampled posts and
+        some engagement.
+      </p>
+      {suggestions.length ? (
+        <div>
+          {suggestions.map((s) => (
+            <div key={[s.id, s.weekday, s.time].join('/')}>
+              <small>{acct(state, s.id)?.handle}</small>
+              <b>
+                {DateTime.fromObject({ weekday: s.weekday }).toFormat('cccc')} ·{' '}
+                {DateTime.fromFormat(s.time, 'HH:mm').toFormat('h a')}
+              </b>
+              <span>
+                {value('engagementRate', s.engagementRate)} · {s.posts} posts
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p>No qualifying times yet. Suggested hours will also appear in Plan.</p>
+      )}
+    </div>
+  )
+}
+
 function Results({ report, state, scope, show }) {
   const { summary, totals, suggestedTimes } = report
   const accounts = summary.accounts.filter((a) => !scope || scope === a.accountId)
@@ -457,33 +502,7 @@ function Results({ report, state, scope, show }) {
             {totals.partial && 'X omitted some metrics. Rates use the interactions available.'} Profile
             clicks can include repeat visitors.
           </p>
-          <div className="insTimes">
-            <h2>
-              <CalendarClock size={18} /> Best times to post
-            </h2>
-            <p>
-              {state.zone} · Ranked by engagement rate for weekday hours with at least two sampled posts
-              and some engagement.
-            </p>
-            {suggestions.length ? (
-              <div>
-                {suggestions.map((s) => (
-                  <div key={[s.id, s.weekday, s.time].join('/')}>
-                    <small>{acct(state, s.id)?.handle}</small>
-                    <b>
-                      {DateTime.fromObject({ weekday: s.weekday }).toFormat('cccc')} ·{' '}
-                      {DateTime.fromFormat(s.time, 'HH:mm').toFormat('h a')}
-                    </b>
-                    <span>
-                      {value('engagementRate', s.engagementRate)} · {s.posts} posts
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p>No qualifying times yet. Suggested hours will also appear in Plan.</p>
-            )}
-          </div>
+          <BestTimes suggestions={suggestions} state={state} />
           {report.posts.length > 0 && <Ranking state={state} report={report} />}
         </>
       ) : (
@@ -527,8 +546,20 @@ function Results({ report, state, scope, show }) {
   )
 }
 
-export function Analytics({ state, select, button, accountId, notify, reload }) {
-  const [activity, switchTab] = useState(false)
+export function Analytics({ state, select, button, accountId, notify, reload, analyticsReturn }) {
+  const members = state.accounts.filter(
+    (a) => state.live && a.platform === 'linkedin' && a.method === 'api',
+  )
+  const [tab, switchTab] = useState(null)
+  const current =
+    tab ??
+    (members.length &&
+    (analyticsReturn ||
+      members.some((a) => a.id === accountId) ||
+      !state.accounts.some((a) => a.platform === 'x' && a.method === 'api'))
+      ? 'linkedin'
+      : 'x')
+  const isX = current === 'x'
   const [days, range] = useState(30)
   const [selected, choose] = useState(null)
   const [report, set] = useState(null)
@@ -544,7 +575,7 @@ export function Analytics({ state, select, button, accountId, notify, reload }) 
     let ignore = false
     set(null)
     fail('')
-    if (!activity)
+    if (isX)
       api(query)
         .then((result) => {
           if (!ignore) set(result)
@@ -555,7 +586,7 @@ export function Analytics({ state, select, button, accountId, notify, reload }) 
     return () => {
       ignore = true
     }
-  }, [activity, query, version])
+  }, [isX, query, version])
   const show = (settings) => dialog({ settings, summary: report.summary, scope })
   const complete = (msg) => {
     dialog(null)
@@ -569,7 +600,7 @@ export function Analytics({ state, select, button, accountId, notify, reload }) 
         {button}
         <h2>Analyze</h2>
         <div className="grow" />
-        {!activity && !!report?.summary.accounts.length && (
+        {isX && !!report?.summary.accounts.length && (
           <>
             <button className="btn secondary" aria-label="Analytics settings" onClick={() => show(true)}>
               <Settings2 size={16} />
@@ -585,14 +616,23 @@ export function Analytics({ state, select, button, accountId, notify, reload }) 
       <div className="orgbody">
         <div className="insInner">
           <div className="insTabs">
-            <button aria-pressed={!activity} onClick={() => switchTab(false)}>
+            <button aria-pressed={isX} onClick={() => switchTab('x')}>
               X performance
             </button>
-            <button aria-pressed={activity} onClick={() => switchTab(true)}>
+            {members.length > 0 && (
+              <button aria-pressed={current === 'linkedin'} onClick={() => switchTab('linkedin')}>
+                LinkedIn
+              </button>
+            )}
+            <button aria-pressed={current === 'activity'} onClick={() => switchTab('activity')}>
               Publishing activity
             </button>
           </div>
-          {activity ? (
+          {current === 'linkedin' && members.length ? (
+            <LinkedInPanel
+              {...{ state, members, accountId, analyticsReturn, notify, Trend, Ranking, BestTimes }}
+            />
+          ) : current === 'activity' ? (
             <PublishingActivity {...{ state, select, accountId }} />
           ) : (
             <>

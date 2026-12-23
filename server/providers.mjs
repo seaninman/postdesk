@@ -1,3 +1,4 @@
+import { linkedInMetrics } from './linkedin-metrics.mjs'
 import { checkedReply } from './reply-preview.mjs'
 import { publicationType } from './usage.mjs'
 import { linkedInPhoto, xPhoto } from './photos.mjs'
@@ -576,6 +577,7 @@ export function createProviders({
     authorize,
     exchange,
     refreshLinkedInPhoto,
+    linkedInMetrics: linkedInMetrics(request, linkedInVersion),
     refresh,
     publish,
     xUser,

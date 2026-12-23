@@ -152,7 +152,7 @@ export function createApp({
   app.cleanup()
   const timer = setInterval(() => {
     app.cleanup()
-    app.syncAnalytics().catch(() => console.error('Could not check the X analytics schedule.'))
+    app.syncAnalytics().catch(() => console.error('Could not check the analytics schedule.'))
     app.syncBalance().catch(() => console.error('Could not check the X credit schedule.'))
   }, 60000)
   timer.unref()

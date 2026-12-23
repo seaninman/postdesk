@@ -395,3 +395,29 @@
     min-width: 105px;
   }
 }
+.liSetup ol {
+  font-size: 14px;
+  line-height: 1.6;
+  padding-left: 20px;
+}
+.liSetup code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: all;
+}
+.liSetup form {
+  max-width: 500px;
+}
+.liSetup .btn {
+  margin: 6px 8px 0 0;
+}
+@media (max-width: 480px) {
+  .insTabs {
+    gap: 12px;
+  }
+  .insTabs button {
+    font-size: 12px;
+  }
+}

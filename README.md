@@ -93,7 +93,7 @@ Postdesk serves one trusted owner and scoped writers. It supports text, X thread
 
 **[Plan](docs/calendar.md)** offers Week, Month and Flex views, per-account weekday slots and drag-and-drop scheduling. Moving a planned draft keeps it unapproved. Moving a scheduled post requires owner confirmation. Drag a card onto another to swap their times, or use the clock button. Undo the latest calendar change within 60 seconds.
 
-**[Analyze](docs/analytics.md)** shows publishing activity and optional X performance reports. Set a daily analytics budget to refresh recent posts and followers. Compare engagement, rank posts, export CSV and add suggested posting times to your calendar. Paid reads start disabled. Opening reports uses saved data.
+**[Analyze](docs/analytics.md)** opens by default in a configured workspace. Compare engagement, rank posts and review suggested times. X reports support a daily budget and CSV export. [LinkedIn member analytics](docs/analytics.md#linkedin-member-analytics) requires a separate approved Community Management app. Both refresh schedules start off. Opening a report uses saved data.
 
 LinkedIn videos, organization pages and multi-tenant hosting are outside the current scope. The project is independent of X, LinkedIn and Typefully.
 

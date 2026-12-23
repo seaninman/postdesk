@@ -165,6 +165,7 @@ try {
   // Exercise a legacy saved pair. Intercept it before sending the browser to X.
   await owner('x-app', { clientId: 'a'.repeat(25), clientSecret: 'b'.repeat(50) })
   await page.reload()
+  await click('Write')
   await click('Accounts')
   await click('Add account')
   await click('Continue to provider')
@@ -210,6 +211,7 @@ try {
   const draft = await agent(path, 'POST', fields('Original text'))
   const item = path + '/' + draft.id
   await page.reload()
+  await click('Write')
   await page.locator('article').first().waitFor()
   assert.equal(await button('Schedule').count(), 0)
   await click('Review & publish')
@@ -223,6 +225,7 @@ try {
   assert.equal((await agent(item)).status, 'draft')
   assert.equal(intents.length, 0)
   await page.reload()
+  await click('Write')
   await click('Review & publish')
   assert.match(await dialog.innerText(), /@south_test/)
   const [popup] = await Promise.all([
@@ -248,6 +251,8 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   // A pending handoff must survive a reload without launching another intent.
   await page.reload()
+  await click('Show sidebar')
+  await click('Write')
   await click('Confirm X post')
   assert.equal(intents.length, 1)
   const link = page.getByLabel('Published post URL')
@@ -290,6 +295,7 @@ try {
   })
   await agent(path, 'POST', { ...fields('Ready next'), draft_title: 'Next up' })
   await page.reload()
+  await click('Write')
   await page.locator('.snippet').filter({ hasText: 'Follow up' }).click()
   await page.locator('.column .original').getByText('Original text from the writer.').waitFor()
   await page
@@ -324,6 +330,7 @@ try {
   assert.equal(opened.published_at, null)
   await agent(path + '/' + reply.id, 'PATCH', { version: opened.version, ...fields('Locked') }, 409)
   await page.reload()
+  await click('Write')
   await click('Posted')
   await page.locator('.snippet').filter({ hasText: 'Follow up' }).getByText('Unverified').click()
   await page.getByText(/Postdesk can’t verify/).waitFor()
@@ -350,6 +357,7 @@ try {
     },
   })
   await page.reload()
+  await click('Write')
   await click('Review & publish')
   await dialog.getByText('Continuation', { exact: true }).waitFor()
   assert.equal(await button('Copy text').count(), 2)

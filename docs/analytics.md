@@ -1,4 +1,8 @@
-# X analytics
+# Analyze
+
+Postdesk opens Analyze on normal loads. First-time setup and account authorization have their own return screens. Opening reports and switching tabs never starts a provider refresh.
+
+## X analytics
 
 **Analytics starts off with a $0 daily budget.** Opening Analyze, changing a report filter and viewing suggested posting times only read the workspace database. Agents cannot see the reports, schedule lookups or start a refresh. These controls apply to live X API profiles. Browser-only profiles, LinkedIn and the simulator do not import X metrics.
 
@@ -47,3 +51,19 @@ Postdesk stores post IDs, dates, numeric metrics, daily follower counts and up t
 - `POST /api/analytics` with `action: "refresh"` takes one `accountId`. Check that profile's `error` and `lastAt` in the returned summary.
 
 Both writes require the current owner session, same-origin request, the owner header, `confirm: true` and the current `summary.revision`. A stale revision returns HTTP 409. Review the new budget state before confirming again.
+
+## LinkedIn member analytics
+
+Member analytics uses a separate read-only grant. The regular [LinkedIn connection](providers.md#linkedin) continues to handle posting. Agents have no access to the settings or reports.
+
+1. Review the [eligibility and verification requirements](https://learn.microsoft.com/en-us/linkedin/marketing/community-management-app-review). LinkedIn requires a registered legal organization, commercial use case, verified business email, privacy policy and verification by a company Page super admin.
+2. In the [developer portal](https://www.linkedin.com/developers/apps), create an app without other products. Request **Community Management API** Development tier. Follow the [tier requirements](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/community-management-overview) before production use. Standard tier review requires a demonstration.
+3. Open **Analyze → LinkedIn** for a connected member. Copy the **exact** callback URL into the analytics app's authorized redirects under Auth. Its path is `/oauth/linkedin-analytics/callback`.
+4. Use the analytics app's client ID and secret in the owner form. Confirm the correct member on LinkedIn. The read grant requests `r_member_postAnalytics` and `r_member_profileAnalytics`. It does not request sign-in or publication. You match the publishing profile to the member on the consent screen. Postdesk cannot independently verify that the two apps refer to the same member.
+5. After authorization, select **Refresh from LinkedIn** to import. Daily refresh is optional. It runs at 6 AM in the workspace time zone beginning the next day. A manual refresh advances a scheduled run to tomorrow. Postdesk allows two attempts per member in 24 hours, each with up to 36 reads and no retries. Provider limits also apply. X budgets and authorizations are independent.
+
+The report covers 7, 30 or 90 complete UTC days. [Aggregate post metrics](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/members/post-statistics) include posts published outside Postdesk. Engagement rate divides reactions, comments and reposts by impressions. Reach and profile views from posts are period totals. [Follower metrics](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/members/follower-statistics) show the current count at refresh and daily new followers. Missing measurements stay blank and counts may differ from the LinkedIn website.
+
+Individual rankings use lifetime metrics for up to six recent LinkedIn posts with Postdesk publication receipts in the selected window. Suggested times use the same weekday and hour threshold as X. Plan uses the 30-day sample. LinkedIn reports stay in the owner interface without CSV export.
+
+Postdesk encrypts the app credentials for the pending authorization, consumes them on callback and stores the analytics token and report separately from publishing. Cached reports expire after 24 hours. Reconnecting clears the previous report and turns daily refresh off. Use **Disconnect analytics** to remove the grant and report from the active workspace. You can also revoke authorization on LinkedIn. See LinkedIn's [storage requirements](https://learn.microsoft.com/en-us/linkedin/marketing/data-storage-requirements) before hosting an integration.

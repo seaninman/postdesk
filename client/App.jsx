@@ -18,8 +18,12 @@ function App() {
     [active, setActive] = useState(null),
     [index, setIndex] = useState(0)
   const [setup, setSetup] = useState(false)
+  const [analyticsReturn] = useState(() => {
+    const params = new URLSearchParams(location.search)
+    return params.get('connection') === 'insights' ? params.get('member') : null
+  })
   const [login, requireLogin] = useState(false),
-    [view, setView] = useState('Write'),
+    [view, setView] = useState('Analyze'),
     [tab, showTab] = useState('Drafts'),
     [accountId, setScope] = useState(null)
   const [visible, showSide] = useState(!narrow()),
@@ -62,6 +66,7 @@ function App() {
     setScope((id) => (id && !next.accounts.some((a) => a.id === id) ? null : id))
     if (initial) {
       setActive(first(next, 'Drafts', null))
+      if (!next.accounts.length) setView('Write')
       requireLogin(false)
       setProblem('')
     }
@@ -84,7 +89,14 @@ function App() {
     const connection = new URLSearchParams(location.search).get('connection')
     if (connection) {
       history.replaceState({}, '', '/')
-      if (['linkedin-setup', 'linkedin-mismatch'].includes(connection)) {
+      if (connection !== 'insights') setView('Write')
+      if (connection === 'insights') {
+        notify(
+          analyticsReturn === 'failed'
+            ? 'Analytics authorization failed. Check your app and permissions.'
+            : 'LinkedIn analytics authorized',
+        )
+      } else if (['linkedin-setup', 'linkedin-mismatch'].includes(connection)) {
         dialog({ kind: 'connect', value: { platform: 'linkedin', issue: connection } })
       } else
         notify(
@@ -373,7 +385,7 @@ function App() {
       {view === 'Usage' ? (
         <Usage {...{ state, button, warn, open }} />
       ) : view === 'Analyze' ? (
-        <Analytics {...{ state, select, button, accountId, notify, reload }} />
+        <Analytics {...{ state, select, button, accountId, notify, reload, analyticsReturn }} />
       ) : view === 'Plan' ? (
         <Calendar {...{ state, view, select, button, accountId, open, newDraft, reload, notify }} />
       ) : d ? (
