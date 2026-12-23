@@ -1,0 +1,39 @@
+# Contributing to Postdesk
+
+Bug reports, documentation fixes, tests and focused code changes are welcome. For a change that affects account permissions, new external services or storage formats, open a discussion in a GitHub issue before investing in a large implementation. Report security concerns [privately](SECURITY.md).
+
+## Local development
+
+Fork the repository and create a branch for your change. Use Node.js 22.16 or newer, npm and the checked-in lockfile. Run the following in the repository root.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run test:ui
+```
+
+The UI check needs Chrome or Chromium. Set `CHROME_PATH` to the executable if automatic discovery fails. The tests use temporary data, synthetic accounts and simulated provider responses. Keep them independent of real provider credentials and public posts.
+
+For interactive testing, run `npm run demo`. After building, run `npm run screenshots` to refresh the README images using fictional data. Rebuild the client after frontend changes and restart the server after backend changes. To test the first-run experience, use an isolated directory for `DATA_DIR` with API delivery paused. Keep all testing local. Use the installed Prettier version to format files you change.
+
+## Where to make changes
+
+| Area                                                 | Entry points                          |
+| ---------------------------------------------------- | ------------------------------------- |
+| Editor, review, previews, calendar and accessibility | `client/`                             |
+| Owner sessions and HTTP routes                       | `server/http.mjs`                     |
+| SQLite, version checks, delivery and recovery        | `server/store.mjs`                    |
+| Agent REST endpoints and MCP tools                   | `server/agents.mjs`, `server/mcp.mjs` |
+| OAuth, image uploads and provider requests           | `server/providers.mjs`                |
+| Demo fixtures                                        | `server/sample.mjs`                   |
+
+## Before submitting a pull request
+
+- Describe the behavior you changed and how to reproduce the original problem. Include the checks you ran and any remaining limitations.
+- Add regression coverage. For UI work, include desktop and narrow-screen screenshots using fictional data. Check keyboard access and labels.
+- Preserve the owner's approval boundary. A writer cannot approve a send. Opening an X composer never proves a post was published. A stale edit must invalidate the reviewed version.
+- Cover failure cases when changing provider code. Preserve successful receipts and stop on ambiguous delivery. Document any new external requests, permissions, charges, configuration, data migrations and recovery steps.
+- Review the diff for secrets, local paths, session state, browser profiles, draft content and database files. Keep these out of commits, screenshots and issue reports.
+
+Contributions are accepted under the project's [MIT License](LICENSE).

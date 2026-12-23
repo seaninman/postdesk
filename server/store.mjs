@@ -1,0 +1,627 @@
+import { DatabaseSync } from 'node:sqlite'
+import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
+import { z } from 'zod'
+import twitter from 'twitter-text'
+import sharp from 'sharp'
+import { DateTime } from 'luxon'
+
+export const digest = (value) => createHash('sha256').update(value).digest('hex')
+export const random = () => randomBytes(32).toString('base64url')
+export function check(value, message, status = 422) {
+  if (!value) throw Object.assign(new Error(message), { status })
+}
+const now = () => new Date().toISOString()
+const id = z.number().int().positive()
+const target = z.strictObject({
+  accountId: id,
+  posts: z
+    .array(z.strictObject({ text: z.string().max(10000), mediaIds: z.array(id).max(4).default([]) }))
+    .min(1)
+    .max(25),
+  replyTo: z
+    .string()
+    .regex(/^[1-9]\d{0,19}$/)
+    .optional(),
+  quoteId: z
+    .string()
+    .regex(/^[1-9]\d{0,19}$/)
+    .optional(),
+  madeWithAi: z.boolean().optional(),
+  paidPartnership: z.boolean().optional(),
+})
+const schema = z.strictObject({
+  title: z.string().max(160).default(''),
+  tags: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+  planAt: z.iso.datetime({ offset: true }).nullish().default(null),
+  targets: z.array(target).min(1).max(2),
+})
+const clean = (t) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
+function seal(key, data, context) {
+  const iv = randomBytes(12),
+    cipher = createCipheriv('aes-256-gcm', key, iv)
+  cipher.setAAD(Buffer.from(context))
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted])
+}
+function unseal(key, raw, context) {
+  const data = Buffer.from(raw),
+    cipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+  cipher.setAAD(Buffer.from(context))
+  cipher.setAuthTag(data.subarray(12, 28))
+  return JSON.parse(Buffer.concat([cipher.update(data.subarray(28)), cipher.final()]).toString())
+}
+export class Store {
+  constructor({
+    path = ':memory:',
+    key = randomBytes(32),
+    live = false,
+    quotes = false,
+    replies = false,
+    zone = 'America/Chicago',
+  } = {}) {
+    this.live = live
+    this.key = key
+    this.quotes = quotes
+    this.replies = replies
+    this.zone = zone
+    check(DateTime.now().setZone(zone).isValid, 'Invalid time zone')
+    this.db = new DatabaseSync(path)
+    const fresh = !this.get("SELECT 1 FROM sqlite_master WHERE type='table' LIMIT 1")
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON;
+   CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT NOT NULL);
+   CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,platform TEXT,remote TEXT,name TEXT,handle TEXT,secret BLOB,slots TEXT DEFAULT '["09:00","15:00"]',UNIQUE(platform,remote));
+   CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY,name TEXT,digest TEXT UNIQUE,accountIds TEXT,revoked INTEGER DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY,agent INTEGER,mime TEXT,alt TEXT,bytes BLOB);
+   CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY,version INTEGER DEFAULT 1,author TEXT,agent INTEGER,idem TEXT,signature TEXT,data TEXT,status TEXT DEFAULT 'draft',createdAt TEXT,updatedAt TEXT,scheduledAt TEXT,postedAt TEXT,receipts TEXT DEFAULT '[]',error TEXT, UNIQUE(agent,idem));
+   CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,draft INTEGER,version INTEGER,action TEXT,actor TEXT,at TEXT);
+   CREATE INDEX IF NOT EXISTS due ON drafts(status,scheduledAt);`)
+    const fingerprint = digest(Buffer.concat([key, Buffer.from(live ? 'live' : 'demo')]))
+    if (fresh) {
+      this.tx(() => {
+        this.run("INSERT INTO config VALUES('mode',?)", fingerprint)
+        if (live) this.run("INSERT INTO config VALUES('owner','pending')")
+      })
+    }
+    check(
+      this.get("SELECT value FROM config WHERE name='mode'")?.value === fingerprint,
+      'Wrong database mode or encryption key',
+    )
+    // Existing live profiles all came from OAuth. Browser profiles never receive credentials.
+    if (!this.all('PRAGMA table_info(accounts)').some((column) => column.name === 'method'))
+      this.db.exec(
+        "ALTER TABLE accounts ADD COLUMN method TEXT NOT NULL DEFAULT 'api' CHECK(method IN ('api','browser'))",
+      )
+    this.run(
+      "UPDATE drafts SET status='uncertain',error='Interrupted during delivery. Check each destination before continuing.' WHERE status='sending'",
+    )
+  }
+  get(q, ...args) {
+    return this.db.prepare(q).get(...args)
+  }
+  all(q, ...args) {
+    return this.db.prepare(q).all(...args)
+  }
+  run(q, ...args) {
+    return this.db.prepare(q).run(...args)
+  }
+  tx(fn) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = fn()
+      this.db.exec('COMMIT')
+      return result
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+  accounts() {
+    return this.all('SELECT id,platform,name,handle,slots,method FROM accounts ORDER BY id').map((a) => ({
+      ...a,
+      method: this.live ? a.method : 'demo',
+      slots: JSON.parse(a.slots),
+    }))
+  }
+  account(id) {
+    const a = this.accounts().find((x) => x.id === id)
+    check(a, 'Account not found', 404)
+    return a
+  }
+  addBrowser(name, handle) {
+    check(this.live, 'Browser profiles require a private workspace')
+    check(typeof name === 'string' && name.trim() && name.trim().length <= 60, 'Enter a display name')
+    check(
+      typeof handle === 'string' && /^@?[A-Za-z0-9_]{1,15}$/.test(handle.trim()),
+      'Use a valid X handle',
+    )
+    handle = '@' + handle.trim().replace(/^@/, '')
+    // An OAuth grant is a separate identity even when the same handle is authorized later.
+    // A manually entered handle must never become a token-bearing grant automatically.
+    const result = this.run(
+      "INSERT INTO accounts(platform,remote,name,handle,method) VALUES('x',?,?,?,'browser') ON CONFLICT(platform,remote) DO NOTHING",
+      'browser:' + handle.toLowerCase(),
+      name.trim(),
+      handle,
+    )
+    check(result.changes, 'A browser profile already exists for this handle', 409)
+    return result.lastInsertRowid
+  }
+  connect(platform, identity, tokens) {
+    check(
+      ['x', 'linkedin'].includes(platform) && identity.id && identity.name && identity.handle,
+      'Missing account identity',
+    )
+    check(!this.live || tokens?.accessToken, 'Missing provider authorization')
+    check(!(platform === 'x' && String(identity.id).startsWith('browser:')), 'Invalid provider identity')
+    const secret = seal(this.key, tokens || {}, platform + ':' + identity.id)
+    return this.get(
+      `INSERT INTO accounts(platform,remote,name,handle,secret) VALUES(?,?,?,?,?)
+  ON CONFLICT(platform,remote) DO UPDATE SET name=excluded.name,handle=excluded.handle,secret=excluded.secret RETURNING id`,
+      platform,
+      String(identity.id),
+      identity.name,
+      identity.handle,
+      secret,
+    ).id
+  }
+  slots(id, slots) {
+    this.account(id)
+    check(
+      Array.isArray(slots) &&
+        slots.length > 0 &&
+        slots.length <= 12 &&
+        slots.every((t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)),
+      'Choose 1 to 12 times',
+    )
+    this.run('UPDATE accounts SET slots=? WHERE id=?', JSON.stringify([...new Set(slots)].sort()), id)
+  }
+  agents() {
+    return this.all('SELECT id,name,accountIds FROM agents WHERE revoked=0').map((a) => ({
+      ...a,
+      accountIds: JSON.parse(a.accountIds),
+    }))
+  }
+  grant(name, accountIds, token) {
+    check(
+      typeof name === 'string' &&
+        name.trim() &&
+        name.length <= 60 &&
+        Array.isArray(accountIds) &&
+        accountIds.length > 0,
+      'Name and account access are required',
+    )
+    accountIds.forEach((i) => this.account(i))
+    return this.run(
+      'INSERT INTO agents(name,accountIds,digest) VALUES(?,?,?)',
+      name.trim(),
+      JSON.stringify([...new Set(accountIds)]),
+      digest(token),
+    ).lastInsertRowid
+  }
+  revoke(id) {
+    check(
+      this.run('UPDATE agents SET revoked=1 WHERE id=? AND revoked=0', id).changes,
+      'Agent not found',
+      404,
+    )
+  }
+  agent(token) {
+    const row = this.get(
+      'SELECT id,name,accountIds FROM agents WHERE digest=? AND revoked=0',
+      digest(token),
+    )
+    check(row, 'Invalid agent key', 401)
+    return { ...row, accountIds: JSON.parse(row.accountIds) }
+  }
+  async media({ base64, mime, alt = '' }, agent) {
+    check(
+      typeof base64 === 'string' &&
+        base64.length <= 6666668 &&
+        ['image/jpeg', 'image/png'].includes(mime) &&
+        typeof alt === 'string' &&
+        alt.length <= 1000,
+      'Use JPEG or PNG up to 5 MB with alt text up to 1,000 characters',
+    )
+    const input = Buffer.from(base64, 'base64')
+    check(input.length <= 5e6, 'File too large')
+    check(
+      mime === 'image/jpeg'
+        ? input.subarray(0, 3).equals(Buffer.from([255, 216, 255]))
+        : input.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+      'Invalid image signature',
+    )
+    let bytes
+    try {
+      const pic = sharp(input, { limitInputPixels: 24000000, failOn: 'warning' })
+      const meta = await pic.metadata()
+      check('image/' + meta.format === mime && !(meta.pages > 1), 'Invalid image')
+      bytes = await pic.rotate().toBuffer()
+    } catch {
+      check(false, 'Invalid or unsupported image')
+    }
+    check(bytes.length <= 5e6, 'Image exceeds 5 MB after processing')
+    return this.insertImage(bytes, mime, alt, agent?.id ?? null)
+  }
+  insertImage(bytes, mime, alt, owner = null) {
+    const id = this.run(
+      'INSERT INTO media(agent,mime,alt,bytes) VALUES(?,?,?,?)',
+      owner,
+      mime,
+      alt,
+      bytes,
+    ).lastInsertRowid
+    return { id, mime, alt }
+  }
+  image(id) {
+    const row = this.get('SELECT mime,alt,bytes FROM media WHERE id=?', id)
+    check(row, 'Image not found', 404)
+    return { ...row, bytes: Buffer.from(row.bytes) }
+  }
+  hydrate({ data, receipts, agent, idem, signature, ...fields }) {
+    return { ...fields, ...JSON.parse(data), agentId: agent, receipts: JSON.parse(receipts) }
+  }
+  drafts(agent) {
+    const rows = agent
+      ? this.all('SELECT * FROM drafts WHERE agent=? ORDER BY updatedAt DESC,id DESC', agent.id)
+      : this.all('SELECT * FROM drafts ORDER BY updatedAt DESC,id DESC')
+    return rows
+      .map((r) => this.hydrate(r))
+      .filter((d) => !agent || d.targets.every((t) => agent.accountIds.includes(t.accountId)))
+  }
+  draft(id, agent) {
+    const row = this.get('SELECT * FROM drafts WHERE id=?', id)
+    check(row && (!agent || row.agent === agent.id), 'Draft not found', 404)
+    const d = this.hydrate(row)
+    check(
+      !agent || d.targets.every((t) => agent.accountIds.includes(t.accountId)),
+      'Draft not found',
+      404,
+    )
+    return d
+  }
+  validate(data, agent, delivery = null) {
+    const result = schema.safeParse(data)
+    check(result.success, 'Check the draft title, destinations, posts, images and tags')
+    const d = result.data,
+      seen = new Set()
+    if (d.planAt) d.planAt = new Date(d.planAt).toISOString()
+    for (const t of d.targets) {
+      check(!agent || agent.accountIds.includes(t.accountId), 'Account outside agent scope', 403)
+      const a = this.account(t.accountId)
+      if (a.method === 'browser') {
+        check(d.targets.length === 1, 'Create a separate LinkedIn draft for browser posts.')
+        check(delivery !== 'api', 'Browser profiles require manual posting on X.', 409)
+      }
+      check(!seen.has(a.platform), 'Choose one account per network')
+      seen.add(a.platform)
+      check(!(t.replyTo && t.quoteId), 'Choose a reply or a quote')
+      if (a.platform === 'linkedin')
+        check(
+          t.posts.length === 1 && !t.replyTo && !t.quoteId && !t.madeWithAi && !t.paidPartnership,
+          'LinkedIn accepts one standalone post',
+        )
+      if (delivery === 'api' && this.live) {
+        check(!t.replyTo || this.replies, 'Replies are disabled. Check X eligibility and approval first.')
+        check(!t.quoteId || this.quotes, 'Quote posts require X Enterprise access.')
+      }
+      for (const p of t.posts) {
+        check(new Set(p.mediaIds).size === p.mediaIds.length, 'Duplicate image')
+        for (const mid of p.mediaIds) {
+          const m = this.get('SELECT agent FROM media WHERE id=?', mid)
+          check(m && (!agent || m.agent === agent.id), 'Image unavailable', 403)
+        }
+        if (delivery) {
+          check(p.text.trim() || p.mediaIds.length, 'Remove empty posts first')
+          if (a.platform === 'x')
+            check(
+              !p.text || twitter.parseTweet(p.text).valid,
+              'Check the X post length or invalid characters',
+            )
+          else check(p.text.length <= 3000, 'LinkedIn post exceeds 3,000 characters')
+        }
+      }
+    }
+    return d
+  }
+  event(d, action, actor = 'Owner') {
+    this.run(
+      'INSERT INTO events(draft,version,action,actor,at) VALUES(?,?,?,?,?)',
+      d.id,
+      d.version,
+      action,
+      actor,
+      now(),
+    )
+    return d
+  }
+  create(data, agent, key) {
+    const d = this.validate(data, agent),
+      timestamp = now(),
+      signature = digest(JSON.stringify(d))
+    if (key) {
+      check(agent && typeof key === 'string' && key.length <= 180, 'Invalid idempotency key')
+      const prev = this.get('SELECT id,signature FROM drafts WHERE agent=? AND idem=?', agent.id, key)
+      if (prev) {
+        check(prev.signature === signature, 'Key used for a different draft', 409)
+        return this.draft(prev.id, agent)
+      }
+    }
+    const id = this.run(
+      'INSERT INTO drafts(author,agent,idem,signature,data,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?)',
+      agent?.name || 'You',
+      agent?.id ?? null,
+      key || null,
+      signature,
+      JSON.stringify(d),
+      timestamp,
+      timestamp,
+    ).lastInsertRowid
+    return this.event(this.draft(id), 'created', agent?.name)
+  }
+  current(id, version, states, agent) {
+    const d = this.draft(id, agent)
+    check(
+      d.version === version && states.includes(d.status),
+      'Draft changed. Reload to review the latest version.',
+      409,
+    )
+    return d
+  }
+  update(id, data, version, agent) {
+    this.current(id, version, ['draft'], agent)
+    const d = this.validate(data, agent)
+    check(
+      this.run(
+        "UPDATE drafts SET data=?,updatedAt=?,version=version+1 WHERE id=? AND version=? AND status='draft'",
+        JSON.stringify(d),
+        now(),
+        id,
+        version,
+      ).changes,
+      'Draft changed',
+      409,
+    )
+    return this.event(this.draft(id), 'edited', agent?.name)
+  }
+  handoff(id, version) {
+    return this.tx(() => {
+      const d = this.current(id, version, ['draft', 'manual'])
+      check(
+        this.live && d.targets.length === 1 && this.account(d.targets[0].accountId).platform === 'x',
+        'Choose a single X profile to open a post in the browser.',
+      )
+      this.validate({ targets: d.targets }, null, 'browser')
+      // Reopening a pending review must still match the version in the other tabs.
+      if (d.status === 'manual') return d
+      this.run("UPDATE drafts SET status='manual',updatedAt=?,version=version+1 WHERE id=?", now(), id)
+      return this.event(this.draft(id), 'prepared for manual posting')
+    })
+  }
+  change(id, version, action, at) {
+    return this.tx(() => {
+      const from = {
+        approve: ['draft', 'failed'],
+        cancel: ['scheduled'],
+        archive: ['draft'],
+        restore: ['archived'],
+        edit: ['failed'],
+        resume: ['manual'],
+        confirm: ['manual'],
+      }
+      check(Object.hasOwn(from, action), 'Unknown action')
+      const d = this.current(id, version, from[action])
+      let status = 'draft',
+        scheduled = null
+      if (action === 'confirm') {
+        const account = this.account(d.targets[0].accountId)
+        const permalink =
+          typeof at === 'string' &&
+          at
+            .trim()
+            .match(
+              /^https:\/\/(?:www\.)?x\.com\/([A-Za-z0-9_]{1,15})\/status\/([1-9]\d{0,19})\/?(?:[?#][^\s]*)?$/i,
+            )
+        check(
+          permalink && '@' + permalink[1].toLowerCase() === account.handle.toLowerCase(),
+          'Paste the X post URL for ' + account.handle + '.',
+        )
+        const postId = permalink[2]
+        check(
+          !this.get(
+            "SELECT 1 FROM drafts, json_each(drafts.receipts) AS r WHERE json_extract(r.value,'$.id')=? LIMIT 1",
+            postId,
+          ),
+          'This post is already recorded.',
+          409,
+        )
+        // This is an owner's attestation, not a provider-verified receipt.
+        const timestamp = now()
+        const receipt = {
+          method: 'browser',
+          accountId: account.id,
+          index: 0,
+          id: postId,
+          url: 'https://x.com/' + permalink[1] + '/status/' + postId,
+          at: timestamp,
+        }
+        this.run(
+          "UPDATE drafts SET status='posted',postedAt=?,updatedAt=?,receipts=?,version=version+1 WHERE id=?",
+          timestamp,
+          timestamp,
+          JSON.stringify([receipt]),
+          id,
+        )
+        return this.event(this.draft(id), 'manually confirmed on X')
+      }
+      if (action === 'approve') {
+        this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
+        check(
+          at === 'now' ||
+            (typeof at === 'string' &&
+              Date.parse(at) > Date.now() &&
+              z.iso.datetime({ offset: true }).safeParse(at).success),
+          'Choose a future time',
+        )
+        scheduled = at === 'now' ? now() : new Date(at).toISOString()
+        status = 'scheduled'
+        const x = d.targets.find((t) => this.account(t.accountId).platform === 'x')
+        if (x && this.live) {
+          const texts = new Set(x.posts.map((p) => clean(p.text)).filter(Boolean))
+          for (const other of this.drafts()) {
+            if (
+              other.id === id ||
+              ['draft', 'archived'].includes(other.status) ||
+              (other.status === 'failed' && !other.receipts.length)
+            )
+              continue
+            for (const t of other.targets)
+              if (
+                this.account(t.accountId).platform === 'x' &&
+                t.posts.some((p) => texts.has(clean(p.text)))
+              )
+                check(false, 'Duplicate X content. Write a distinct post for this account.', 409)
+          }
+        }
+      } else if (action === 'archive') status = 'archived'
+      else if (action === 'cancel' && d.receipts.length) status = 'failed'
+      else if (d.receipts.length)
+        check(false, 'Partially delivered posts cannot be edited. Retry only remaining posts.')
+      this.run(
+        'UPDATE drafts SET status=?,scheduledAt=?,updatedAt=?,version=version+1,error=NULL WHERE id=?',
+        status,
+        scheduled,
+        now(),
+        id,
+      )
+      return this.event(this.draft(id), action)
+    })
+  }
+  nextSlot(ids) {
+    const first = this.account(ids[0]),
+      start = DateTime.now().setZone(this.zone)
+    const scheduled = this.drafts()
+      .filter((d) => d.status === 'scheduled' && d.targets.some((t) => ids.includes(t.accountId)))
+      .map((d) => d.scheduledAt)
+    for (let i = 0; i < 90; i++)
+      for (const time of first.slots) {
+        const dt = DateTime.fromISO(start.plus({ days: i }).toISODate() + 'T' + time, { zone: this.zone })
+        if (
+          dt > start &&
+          dt.toFormat('HH:mm') === time &&
+          !scheduled.some((s) => Math.abs(Date.parse(s) - dt.toMillis()) < 60000)
+        )
+          return dt.toUTC().toISO()
+      }
+    return null
+  }
+}
+
+// Run a single worker per store. Record each successful post before taking the next one.
+export function worker(store, providers) {
+  let busy = false
+  async function deliver(d) {
+    const receipts = d.receipts
+    let awaitingPost = false
+    try {
+      store.validate({ targets: d.targets }, null, 'api')
+      for (const t of d.targets) {
+        const a = store.get('SELECT * FROM accounts WHERE id=?', t.accountId)
+        const platform = a.platform,
+          identity = { id: a.remote, name: a.name, handle: a.handle }
+        const context = platform + ':' + a.remote
+        let tokens = unseal(store.key, a.secret, context),
+          replyTo = t.replyTo
+        for (const [index, post] of t.posts.entries()) {
+          const existing = receipts.find((r) => r.accountId === a.id && r.index === index)
+          if (existing) {
+            replyTo = existing.id
+            continue
+          }
+          if (store.live && tokens.expiresAt < Date.now() + 120000) {
+            tokens = await providers.refresh({ platform, tokens })
+            check(
+              store.run(
+                'UPDATE accounts SET secret=? WHERE id=? AND secret=?',
+                seal(store.key, tokens, context),
+                a.id,
+                a.secret,
+              ).changes,
+              'Account changed. Review before resuming.',
+              409,
+            )
+            a.secret = store.get('SELECT secret FROM accounts WHERE id=?', a.id).secret
+          }
+          const images = post.mediaIds.map((id) => store.image(id))
+          awaitingPost = true
+          const result = store.live
+            ? await providers.publish({
+                platform,
+                identity,
+                tokens,
+                images,
+                text: post.text,
+                replyTo,
+                quoteId: index === 0 ? t.quoteId : undefined,
+                madeWithAi: t.madeWithAi,
+                paidPartnership: t.paidPartnership,
+              })
+            : { id: 'sim-' + d.id + '-' + a.id + '-' + index, url: null }
+          check(result?.id, 'No receipt from provider')
+          receipts.push({ accountId: a.id, index, id: String(result.id), url: result.url, at: now() })
+          store.run('UPDATE drafts SET receipts=? WHERE id=?', JSON.stringify(receipts), d.id)
+          awaitingPost = false
+          replyTo = result.id
+        }
+      }
+      store.run(
+        "UPDATE drafts SET status='posted',version=version+1,postedAt=?,updatedAt=? WHERE id=?",
+        now(),
+        now(),
+        d.id,
+      )
+      store.event(store.draft(d.id), store.live ? 'posted' : 'simulated', 'Worker')
+    } catch (err) {
+      const uncertain = err.uncertain === true || (awaitingPost && err.uncertain !== false)
+      const message =
+        typeof err.uncertain === 'boolean'
+          ? err.message
+          : uncertain
+            ? 'Delivery unconfirmed. Check the destination manually.'
+            : 'Delivery stopped. Check account authorization and access.'
+      const status = uncertain ? 'uncertain' : 'failed'
+      store.run(
+        'UPDATE drafts SET status=?,version=version+1,error=?,updatedAt=? WHERE id=?',
+        status,
+        message,
+        now(),
+        d.id,
+      )
+      store.event(store.draft(d.id), status, 'Worker')
+    }
+  }
+  return async function tick() {
+    if (busy) return
+    busy = true
+    try {
+      while (true) {
+        const row = store.get(
+          "UPDATE drafts SET status='sending',version=version+1 WHERE id=(SELECT id FROM drafts WHERE status='scheduled' AND scheduledAt<=? ORDER BY scheduledAt,id LIMIT 1) RETURNING *",
+          now(),
+        )
+        if (!row) break
+        const d = store.hydrate(row)
+        if (store.live && Date.now() - Date.parse(d.scheduledAt) > 15 * 60000) {
+          store.run(
+            "UPDATE drafts SET status='failed',error='Missed by more than 15 minutes. Review before rescheduling.' WHERE id=?",
+            d.id,
+          )
+          store.event(d, 'missed', 'Worker')
+          continue
+        }
+        await deliver(d)
+      }
+    } finally {
+      busy = false
+    }
+  }
+}

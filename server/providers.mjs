@@ -1,0 +1,359 @@
+import { createHash } from 'node:crypto'
+
+const X = 'https://api.x.com/2'
+const LI = 'https://api.linkedin.com'
+const LI_TOKEN = 'https://www.linkedin.com/oauth/v2/accessToken'
+const X_ID = /^\d{1,22}$/
+const LI_ID = /^[A-Za-z0-9_-]{1,128}$/
+
+function validate(condition, message) {
+  if (!condition) throw Object.assign(new Error(message), { uncertain: false })
+}
+
+// No raw provider errors, access tokens, signed upload URLs or response bodies
+// leave this module. Only a final create request can put delivery in doubt.
+function failure(action, uncertain, status) {
+  const suffix = status ? ' (HTTP ' + status + ')' : ''
+  const guidance = uncertain
+    ? ' Check the account before retrying.'
+    : status === 401
+      ? ' Reconnect the account.'
+      : status === 402
+        ? ' Check the provider credit balance.'
+        : status === 403
+          ? ' Check account access and provider restrictions.'
+          : status === 429
+            ? ' The provider rate limit was reached.'
+            : ''
+  const error = new Error(
+    action + (uncertain ? ' could not be confirmed' : ' failed') + suffix + '.' + guidance,
+  )
+  error.uncertain = uncertain
+  return error
+}
+
+function pkce(verifier) {
+  validate(typeof verifier === 'string' && /^[\w.~-]{43,128}$/.test(verifier), 'Invalid OAuth verifier.')
+  return {
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  }
+}
+
+function checkRedirect(redirectUri, native) {
+  const url = URL.parse(redirectUri)
+  const loopback = ['127.0.0.1', '[::1]'].includes(url?.hostname)
+  validate(
+    url &&
+      !url.username &&
+      !url.password &&
+      !url.hash &&
+      !url.search &&
+      (url.protocol === 'https:' || (url.protocol === 'http:' && loopback)),
+    'OAuth requires an HTTPS or loopback callback.',
+  )
+  validate(!native || loopback, 'LinkedIn native OAuth requires a loopback IP.')
+}
+
+function checkImages(images) {
+  validate(Array.isArray(images) && images.length <= 4, 'Use at most four images per post.')
+  for (const image of images) {
+    validate(
+      image &&
+        image.bytes instanceof Uint8Array &&
+        image.bytes.length > 0 &&
+        image.bytes.length <= 5_000_000 &&
+        ['image/png', 'image/jpeg'].includes(image.mime),
+      'Images must be JPEG or PNG files up to 5 MB each.',
+    )
+    validate(
+      image.alt == null || (typeof image.alt === 'string' && [...image.alt].length <= 1000),
+      'Image descriptions must be 1,000 characters or fewer.',
+    )
+  }
+}
+
+export function createProviders({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  const nativeLinkedIn = env.LINKEDIN_NATIVE_PKCE === 'true'
+  const linkedInVersion = env.LINKEDIN_VERSION || '202611'
+
+  function configured(platform) {
+    if (platform === 'x') return Boolean(env.X_CLIENT_ID && env.X_CLIENT_SECRET)
+    return (
+      platform === 'linkedin' &&
+      Boolean(
+        env.LINKEDIN_CLIENT_ID &&
+        (nativeLinkedIn || env.LINKEDIN_CLIENT_SECRET) &&
+        /^\d{4}(0[1-9]|1[0-2])$/.test(linkedInVersion),
+      )
+    )
+  }
+
+  async function request(action, url, init, { final = false, json = true } = {}) {
+    let response
+    try {
+      response = await fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(45_000) })
+    } catch {
+      throw failure(action, final)
+    }
+    if (!response.ok) {
+      const status = response.status
+      await response.body?.cancel().catch(() => {})
+      throw failure(action, final && (status < 400 || status === 408 || status >= 500), status)
+    }
+    if (!json) {
+      await response.body?.cancel().catch(() => {})
+      return response.headers
+    }
+    try {
+      return await response.json()
+    } catch {
+      throw failure(action, final)
+    }
+  }
+
+  function authorize({ platform, redirectUri, state, verifier }) {
+    validate(configured(platform), 'Configure the provider before connecting.')
+    validate(typeof state === 'string' && state.length >= 16, 'Invalid OAuth state.')
+    const x = platform === 'x'
+    const native = !x && nativeLinkedIn
+    checkRedirect(redirectUri, native)
+    const url = new URL(
+      x
+        ? 'https://x.com/i/oauth2/authorize'
+        : native
+          ? 'https://www.linkedin.com/oauth/native-pkce/authorization'
+          : 'https://www.linkedin.com/oauth/v2/authorization',
+    )
+    url.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: x ? env.X_CLIENT_ID : env.LINKEDIN_CLIENT_ID,
+      redirect_uri: redirectUri,
+      scope: x
+        ? 'tweet.read tweet.write users.read media offline.access'
+        : 'openid profile w_member_social',
+      state,
+      ...(x || native ? pkce(verifier) : {}),
+    })
+      .toString()
+      .replaceAll('+', '%20')
+    return url.href
+  }
+
+  async function tokenRequest(platform, fields) {
+    validate(configured(platform), 'Configure the provider before connecting.')
+    const x = platform === 'x'
+    const headers = { 'Content-Type': 'application/x-www-form-urlencoded' }
+    const body = new URLSearchParams(fields)
+    if (x) {
+      headers.Authorization =
+        'Basic ' + Buffer.from(env.X_CLIENT_ID + ':' + env.X_CLIENT_SECRET).toString('base64')
+    } else {
+      body.set('client_id', env.LINKEDIN_CLIENT_ID)
+      if (!nativeLinkedIn) body.set('client_secret', env.LINKEDIN_CLIENT_SECRET)
+    }
+    const data = await request('OAuth token exchange', x ? X + '/oauth2/token' : LI_TOKEN, {
+      method: 'POST',
+      headers,
+      body,
+    })
+    const seconds = Number(data?.expires_in)
+    validate(
+      typeof data?.access_token === 'string' &&
+        data.access_token &&
+        Number.isSafeInteger(seconds) &&
+        seconds > 0,
+      'Provider returned incomplete access details. Reconnect the account.',
+    )
+    const result = { accessToken: data.access_token, expiresAt: Date.now() + seconds * 1000 }
+    const refreshToken = data.refresh_token || fields.refresh_token
+    if (typeof refreshToken === 'string' && refreshToken) result.refreshToken = refreshToken
+    return result
+  }
+
+  async function exchange({ platform, redirectUri, code, verifier }) {
+    const x = platform === 'x'
+    validate(typeof code === 'string' && code, 'Missing authorization code.')
+    checkRedirect(redirectUri, !x && nativeLinkedIn)
+    const fields = { grant_type: 'authorization_code', redirect_uri: redirectUri, code }
+    if (x || nativeLinkedIn) {
+      pkce(verifier)
+      fields.code_verifier = verifier
+    }
+    const tokens = await tokenRequest(platform, fields)
+    const profile = await request('Account lookup', x ? X + '/users/me' : LI + '/v2/userinfo', {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+    const user = x ? profile?.data : profile
+    const id = x ? user?.id : user?.sub
+    const name = (typeof user?.name === 'string' && user.name.trim()) || (x ? user?.username : null)
+    validate(
+      typeof id === 'string' &&
+        (x ? X_ID : LI_ID).test(id) &&
+        typeof name === 'string' &&
+        name &&
+        (!x || (typeof user.username === 'string' && /^\w{1,15}$/.test(user.username))),
+      'Provider returned an incomplete identity. Check the profile scopes and reconnect.',
+    )
+    return { identity: { id, name, handle: x ? '@' + user.username : name }, tokens }
+  }
+
+  async function refresh({ platform, tokens }) {
+    validate(
+      tokens?.refreshToken && (platform !== 'linkedin' || !nativeLinkedIn),
+      'Reconnect the account to renew authorization.',
+    )
+    return tokenRequest(platform, { grant_type: 'refresh_token', refresh_token: tokens.refreshToken })
+  }
+
+  async function uploadX(image, headers) {
+    const body = new FormData()
+    body.set('media_category', 'tweet_image')
+    body.set(
+      'media',
+      new Blob([image.bytes], { type: image.mime }),
+      image.mime === 'image/png' ? 'post.png' : 'post.jpg',
+    )
+    const result = await request('X image upload', X + '/media/upload', { method: 'POST', headers, body })
+    const id = result?.data?.id
+    const state = result?.data?.processing_info?.state
+    validate(
+      typeof id === 'string' && X_ID.test(id) && (!state || state === 'succeeded'),
+      'X did not confirm the image was ready. The post was held.',
+    )
+    if (image.alt) {
+      const meta = await request('X image description', X + '/media/metadata', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, metadata: { alt_text: { text: image.alt } } }),
+      })
+      validate(meta?.data?.id === id && !meta.errors?.length, 'X did not confirm the image description.')
+    }
+    return id
+  }
+
+  async function uploadLinkedIn(image, owner, headers) {
+    const init = await request(
+      'LinkedIn image registration',
+      LI + '/rest/images?action=initializeUpload',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ initializeUploadRequest: { owner } }),
+      },
+    )
+    const id = init?.value?.image
+    const url = URL.parse(init?.value?.uploadUrl)
+    // The upload needs the member token. Never send it to an arbitrary URL.
+    validate(
+      typeof id === 'string' &&
+        /^urn:li:image:[\w-]+$/.test(id) &&
+        url &&
+        !url.username &&
+        !url.password &&
+        ((url.origin === 'https://www.linkedin.com' && url.pathname.startsWith('/dms-uploads/')) ||
+          (url.origin === LI && url.pathname.startsWith('/mediaUpload/'))),
+      'LinkedIn returned an unexpected image destination.',
+    )
+    await request(
+      'LinkedIn image upload',
+      url.href,
+      {
+        method: 'PUT',
+        headers: { Authorization: headers.Authorization, 'Content-Type': image.mime },
+        body: image.bytes,
+      },
+      { json: false },
+    )
+    return { id, ...(image.alt ? { altText: image.alt } : {}) }
+  }
+
+  async function publish({
+    platform,
+    tokens,
+    identity,
+    text,
+    replyTo,
+    quoteId,
+    images = [],
+    madeWithAi = false,
+    paidPartnership = false,
+  }) {
+    validate(platform === 'x' || platform === 'linkedin', 'Unsupported provider.')
+    const x = platform === 'x'
+    validate(
+      typeof identity?.id === 'string' && (x ? X_ID : LI_ID).test(identity.id),
+      'Invalid account identity.',
+    )
+    validate(
+      tokens?.accessToken && tokens.expiresAt > Date.now(),
+      'Renew authorization before publishing.',
+    )
+    checkImages(images)
+    validate(typeof text === 'string' && (text.trim() || images.length), 'Add post text or an image.')
+    const auth = { Authorization: 'Bearer ' + tokens.accessToken }
+    const headers = { ...auth, 'Content-Type': 'application/json' }
+    if (x) {
+      validate(!(replyTo && quoteId), 'Choose either a reply or a quote.')
+      const body = text ? { text } : {}
+      if (replyTo) {
+        validate(typeof replyTo === 'string' && X_ID.test(replyTo), 'Invalid X reply target.')
+        body.reply = { in_reply_to_tweet_id: replyTo }
+      }
+      if (quoteId) {
+        validate(env.X_QUOTE_ENABLED === 'true', 'Live X quote posts require Enterprise access.')
+        validate(typeof quoteId === 'string' && X_ID.test(quoteId), 'Invalid X quote target.')
+        body.quote_tweet_id = quoteId
+      }
+      if (madeWithAi === true) body.made_with_ai = true
+      if (paidPartnership === true) body.paid_partnership = true
+      if (images.length) {
+        const media_ids = []
+        for (const image of images) media_ids.push(await uploadX(image, auth))
+        body.media = { media_ids }
+      }
+      const result = await request(
+        'X publication',
+        X + '/tweets',
+        { method: 'POST', headers, body: JSON.stringify(body) },
+        { final: true },
+      )
+      const id = result?.data?.id
+      if (typeof id !== 'string' || !X_ID.test(id)) throw failure('X publication', true)
+      return { id, url: 'https://x.com/i/status/' + id }
+    }
+
+    validate(!replyTo && !quoteId, 'LinkedIn supports original posts only.')
+    headers['LinkedIn-Version'] = linkedInVersion
+    headers['X-Restli-Protocol-Version'] = '2.0.0'
+    const author = 'urn:li:person:' + identity.id
+    const body = {
+      author,
+      // LinkedIn "little" syntax would otherwise treat punctuation as markup.
+      commentary: text.replace(/[|{}@\[\]()<>#\\*_~]/g, '\\$&'),
+      visibility: 'PUBLIC',
+      distribution: {
+        feedDistribution: 'MAIN_FEED',
+        targetEntities: [],
+        thirdPartyDistributionChannels: [],
+      },
+      lifecycleState: 'PUBLISHED',
+      isReshareDisabledByAuthor: false,
+    }
+    const media = []
+    for (const image of images) media.push(await uploadLinkedIn(image, author, headers))
+    if (media.length === 1) body.content = { media: media[0] }
+    if (media.length > 1) body.content = { multiImage: { images: media } }
+    const result = await request(
+      'LinkedIn publication',
+      LI + '/rest/posts',
+      { method: 'POST', headers, body: JSON.stringify(body) },
+      { final: true, json: false },
+    )
+    const id = result.get('x-restli-id')
+    if (!/^urn:li:(share|ugcPost):\d+$/.test(id)) throw failure('LinkedIn publication', true)
+    return { id, url: 'https://www.linkedin.com/feed/update/' + id + '/' }
+  }
+
+  return { configured, authorize, exchange, refresh, publish }
+}

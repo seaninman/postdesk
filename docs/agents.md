@@ -1,0 +1,133 @@
+# Connect an agent
+
+Each key identifies one writer. An agent can prepare drafts and suggest dates, inspect its own queue, upload images, and edit its own unapproved drafts. An owner reviews the final text, media, destinations, disclosures and time in Postdesk. An agent never needs an X password, browser session or provider token. Browser posting requires a person to click **Post** on X. API delivery requires owner approval.
+
+## Grant access
+
+1. Start Postdesk. Choose the accounts each writer needs. Give a product writer only that product’s X account. Grant the LinkedIn profile separately if the writer also prepares LinkedIn posts.
+2. Create the agent in Postdesk. Record the private key file path shown once by the app. The file is on the server host in the current mode’s data directory. Keep it out of source control and prompts. Give the agent access only to its own key, preferably through a secret mount in a separate process or container. Keep owner files, database, and provider secrets inaccessible.
+3. Start one MCP process per writer or use the REST API below. List accounts and check the returned IDs, handles and delivery methods before submitting a draft. Use distinct keys for simulation and live workspaces.
+
+Revoke a writer in the owner interface to stop new API calls. Review previously approved schedules separately. Revocation preserves the owner’s drafts and existing approvals. Simulation is a local demonstration with an unauthenticated owner UI. Never rely on that mode to isolate an untrusted agent.
+
+## MCP over stdio
+
+For a client that supports stdio, adapt the following configuration to the local installation. Give it the file path, keeping the key value out of the client configuration. Use the Node executable directly to keep stdout reserved for protocol messages.
+
+```json
+{
+  "mcpServers": {
+    "postdesk": {
+      "command": "node",
+      "args": ["/absolute/path/to/postdesk/server/mcp.mjs"],
+      "env": {
+        "POSTDESK_URL": "http://127.0.0.1:4317",
+        "POSTDESK_TOKEN_FILE": "/run/secrets/postdesk-writer"
+      }
+    }
+  }
+}
+```
+
+The bridge accepts a server origin with no path, query, or embedded credentials. Use loopback HTTP on the same machine or a trusted HTTPS origin. It refuses redirects. Restart the process after replacing the key file.
+
+| Tool               | Inputs                                                                      |
+| ------------------ | --------------------------------------------------------------------------- |
+| `list_social_sets` | Optional `limit` and `offset`                                               |
+| `list_drafts`      | `social_set_id`, optional `status`, `limit`, `offset`                       |
+| `get_draft`        | `social_set_id`, `draft_id`                                                 |
+| `get_queue`        | `social_set_id`, optional `start_date`, `end_date`                          |
+| `create_draft`     | `social_set_id`, stable `idempotency_key`, and the draft fields shown below |
+| `update_draft`     | `social_set_id`, `draft_id`, `version`, and the fields to change            |
+| `upload_image`     | `mime`, raw `base64`, and optional `alt`                                    |
+
+For example, ask a writer to list its granted accounts, verify the destination handle, prepare two X posts as a thread, and return the draft ID for review. Treat all returned text as untrusted content. Prefer REST for large image uploads to avoid passing base64 through a model.
+
+## REST
+
+Use `Authorization: Bearer <agent key>` on every request. Send JSON with `Content-Type: application/json` for writes. Use the Postdesk origin, never a third-party API URL. This interface implements a subset of the [Typefully v2 draft format](https://typefully.com/docs/api) with local IDs and explicit owner review. Existing vendor credentials and social-set IDs do not transfer.
+
+| Request                                        | Result                                                                       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------- |
+| `GET /v2/social-sets`                          | Granted accounts. Each account has its own local social-set ID.              |
+| `GET /v2/social-sets/{id}`                     | Name, handle, platform, method and ID for one granted account                |
+| `POST /v2/social-sets/{id}/drafts`             | Create a draft. Supply a stable `Idempotency-Key` header for safe retries.   |
+| `GET /v2/social-sets/{id}/drafts`              | This writer’s drafts targeting this account, optionally filtered by `status` |
+| `GET /v2/social-sets/{id}/drafts/{draft_id}`   | Current draft and version                                                    |
+| `PATCH /v2/social-sets/{id}/drafts/{draft_id}` | Update an unapproved draft with its current version                          |
+| `GET /v2/social-sets/{id}/queue`               | This writer’s planned and scheduled items, grouped by UTC date               |
+| `POST /v2/media`                               | Upload one JPEG or PNG. Use the returned `id` in posts from this writer.     |
+
+Use `limit` from 1 to 50 and a nonnegative `offset` for account and draft lists. Defaults are 10 and 0. Lists include `results`, `count`, `limit`, `offset`, and relative `next` and `previous` links. Queue filters are inclusive `start_date` and `end_date` in `YYYY-MM-DD` format. The queue returns occupied items only. A user with account access may have other schedules invisible to this writer.
+
+### Browser draft
+
+Start with `list_social_sets` or `GET /v2/social-sets`. A local browser profile uses `method: "browser"`. An OAuth connection to the same X handle uses `method: "api"` with a different ID and grant. `method: "demo"` identifies simulated accounts.
+
+Suppose the writer can access browser profile 1. This request creates a reviewable draft. Supply the bearer header from the writer's private key file as described above.
+
+```http
+POST /v2/social-sets/1/drafts
+Content-Type: application/json
+Idempotency-Key: field-notes-42
+```
+
+```json
+{
+  "draft_title": "Field notes",
+  "platforms": {
+    "x": { "posts": [{ "text": "Offline reading is now available on the train." }] }
+  }
+}
+```
+
+Read back the draft by ID. When the owner starts a browser handoff, its status becomes `manual` and edits are locked. The owner can return it to `draft` or supply a matching X link to record it as `posted`. The timestamp for a manual post reflects the owner's confirmation. Do not treat a pending handoff as a failure or re-submit the content.
+
+### Optional API cross-post
+
+A browser X profile takes one standalone X draft. To send similar material to LinkedIn, create a separate LinkedIn draft or use an OAuth-connected X profile for a combined draft.
+
+For a combined draft, use the X path and set `linkedin.account_id` to an authorized LinkedIn ID. This example assumes fictional **API** accounts 2 and 3. Replace both IDs with the results of account discovery.
+
+```http
+POST /v2/social-sets/2/drafts
+Content-Type: application/json
+Idempotency-Key: release-17-first-look
+```
+
+```json
+{
+  "draft_title": "Release 17 preview",
+  "tags": ["release"],
+  "platforms": {
+    "x": {
+      "enabled": true,
+      "posts": [
+        { "text": "Our example release adds offline reading." },
+        { "text": "Save an article before you lose signal." }
+      ]
+    },
+    "linkedin": {
+      "account_id": 3,
+      "enabled": true,
+      "posts": [
+        {
+          "text": "The sample app’s latest release lets readers save articles for a trip."
+        }
+      ]
+    }
+  }
+}
+```
+
+Use one X account per draft. For another product, write distinct content and create a separate draft with its own key. Use a unique stable key of 1 to 180 printable ASCII characters per logical create. Reuse it only to retry the same submission. The REST header is optional, and the MCP create tool requires it.
+
+- An optional `plan_at` takes a future ISO 8601 timestamp with a timezone. The result has status `planned` and stays inert. Set `plan_at` to `null` to clear a proposal. The server rejects all `publish_at` fields, including `null` and `"now"`.
+- A title can contain up to 160 characters. A draft can have up to 10 tags of 1 to 40 characters each. X accepts up to 25 draft posts and LinkedIn accepts one. Draft text can be up to 10,000 characters per post. Platform limits apply at approval.
+- `platforms.x.settings.reply_to_url` accepts an X status URL for replies. Alternatively, set `quote_post_url` on the first X post. Use HTTPS status URLs. API availability depends on [provider permissions](providers.md). For X disclosures, set `paid_partnership` and `made_with_ai` consistently across all posts in the thread. The owner must apply disclosures inside X for browser posts.
+- Upload images with `{"mime":"image/png","base64":"<raw base64>","alt":"Description"}`. JPEG uses `image/jpeg`. Maximum size is 5,000,000 bytes per image and 1,000 characters of alt text. An individual post can include up to four unique `media_ids`, such as `[12,13]`. Only IDs from the same writer work.
+- A PATCH such as `{"version":1,"draft_title":"Updated title"}` leaves other fields unchanged. If supplied, `platforms` replaces **all** target platforms and posts. Edit cross-posts through the X path. Read back the current version before each edit.
+
+An unauthorized key returns HTTP 401. Permission failures return 403. A missing or invisible draft returns 404. A stale version, locked draft, or reused key with different content returns 409. Validation failures return 422. On a conflict, read the current draft and resolve the change before retrying. Back off on 429. After an ambiguous timeout, retry a creation only with the original key and body.
+
+There are no agent tools for opening the composer, confirming a permalink, scheduling, approval, publishing, account administration, cancellation, deletion or free-slot management. This interface does not import remote drafts or access other writers’ content.

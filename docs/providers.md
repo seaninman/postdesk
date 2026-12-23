@@ -1,0 +1,72 @@
+# X and LinkedIn
+
+## Browser publishing on X
+
+The default setup needs only a local profile and a browser. Select **Accounts → Add account**, enter the X name and handle, then select **Add X account**. You can use the same handle in a separate OAuth connection later. The two profiles have independent IDs and agent grants.
+
+For an ordinary post or a reply, select a single X destination and use **Review & publish → Publish to X**. The [X Web Intent](https://docs.x.com/x-for-websites/web-intents/overview) opens a composer in your browser or X app. Postdesk makes no X API call to deliver this draft. **Check the active handle in X.** The local account is your intended destination and cannot control the browser session.
+
+- **Text and links.** Review the [prefilled content](https://docs.x.com/x-for-websites/post-button/guides/web-intent) in X. If needed, copy it manually. Opening a prefilled link shares the text with X. Browser history may retain it.
+- **Threads and images.** Only the first entry can be prefilled. Use **Copy text** for the remaining entries and add them in order in the X composer. Download each image, attach it to the right post and use **Copy alt text** for its description.
+- **Replies and quotes.** Check the reply target in X. A quote uses **Open original on X** instead of the prefilled composer. Select **Quote** on X and paste the reviewed text. Apply required disclosures in X.
+- **Confirmation.** Click **Post** on X and verify the result. Paste the public link in the form `https://x.com/handle/status/12345` into Postdesk. For a thread use the first post's link. **Confirm posted** records your confirmation once. The server checks the URL format and handle locally. It does not verify publication, content or thread completeness with X.
+
+If the browser blocked the window, allow pop-ups for the Postdesk origin. If you closed the review dialog, find the pending item under **Drafts → Confirm X post**. Check the profile before retrying to avoid a duplicate. Choose **Open X again** to finish posting or **Return to draft** to resume editing.
+
+## Optional API publishing
+
+The server uses the official X and LinkedIn APIs for unattended schedules, direct API delivery and LinkedIn member posts. No credentials or permissions transfer from another scheduler. Provider tests use simulated responses only.
+
+Keep `POSTDESK_PAUSED=true` while configuring OAuth. This setting pauses API delivery, including scheduled jobs. Account lookups during authorization can still cost money. See [operations](operations.md) for the activation and recovery procedure.
+
+After configuring credentials, choose **X API** or **LinkedIn** in **Add account** and complete the provider's authorization. Verify the returned identity and local ID before assigning it to any agent. A standalone X draft still defaults to the browser even with an API-connected profile. Use **Publish via API** in the draft actions menu to send through that profile's OAuth grant instead. LinkedIn and combined X plus LinkedIn drafts require API delivery.
+
+## Credentials and authorization
+
+Keep these variables on the server. Never include them in client bundles, agent settings, shared screenshots or source control. Use a separate connection for every profile. Authorize the intended account in its browser session and check the returned identity before granting an agent access.
+
+| Variable                                       | Purpose                                                                                                                                                                          |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X_CLIENT_ID`, `X_CLIENT_SECRET`               | OAuth 2.0 credentials for a confidential X app. Use the OAuth client credentials instead of an app-only bearer token.                                                            |
+| `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Credentials for a LinkedIn application with Sign In with LinkedIn using OpenID Connect and Share on LinkedIn.                                                                    |
+| `LINKEDIN_NATIVE_PKCE`                         | Optional. Set to `true` only when LinkedIn has enabled native PKCE for the app. In this mode the client secret is omitted.                                                       |
+| `LINKEDIN_VERSION`                             | Defaults to `202611`. Check the [LinkedIn migration schedule](https://learn.microsoft.com/en-us/linkedin/marketing/integrations/migrations) before the November 16, 2027 sunset. |
+| `X_REPLIES_ENABLED`                            | First-post replies are disabled by default. Verify the proposed use and account eligibility before enabling them.                                                                |
+| `X_QUOTE_ENABLED`                              | Leave off unless Enterprise quote access has been confirmed.                                                                                                                     |
+
+Register the exact callback used by the running server in each provider's app settings. For the default loopback server, the paths are `http://127.0.0.1:4317/oauth/x/callback` and `http://127.0.0.1:4317/oauth/linkedin/callback`. To use HTTPS, configure `PUBLIC_ORIGIN` as the trusted HTTPS origin without a trailing slash and use that same origin for both callbacks. The Node server still listens on loopback and requires a separately configured TLS proxy that preserves the original host. Keep the browser on that origin throughout the connection flow. Do not expose the local application through a public tunnel.
+
+### X
+
+Use the [X Developer Console](https://docs.x.com/fundamentals/developer-portal) to configure an OAuth 2.0 confidential client with read and write access. Postdesk uses [authorization code with PKCE](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token) and requests `tweet.read tweet.write users.read media offline.access`. X now lists [media as the upload scope](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code). The application obtains the account ID and handle from [the authenticated user endpoint](https://docs.x.com/x-api/users/get-my-user).
+
+Every X profile gets a separate grant under the same developer app. Switch to the right profile on X before each authorization. Connecting a previously linked identity renews that grant. Reauthorize when access is revoked or refresh fails.
+
+### LinkedIn
+
+Enable [Sign In with LinkedIn using OpenID Connect](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2) and [Share on LinkedIn](https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/share-on-linkedin). The adapter requests `openid profile w_member_social`. It retrieves the member's subject ID from the userinfo endpoint and publishes to that person's public feed. Organization pages and private audiences are outside this version's scope.
+
+The [standard flow](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow) documents an HTTPS callback. If LinkedIn declines a loopback callback, use an approved HTTPS configuration or obtain [native PKCE enablement](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow-native) from LinkedIn. Native PKCE uses a literal loopback IP and the system browser. A local configuration flag alone cannot grant the entitlement.
+
+Plan for reauthorization around 60 days, or earlier after revocation. LinkedIn limits [programmatic refresh](https://learn.microsoft.com/en-us/linkedin/shared/authentication/programmatic-refresh-tokens) to approved partners. The standard adapter refreshes only when LinkedIn supplies a refresh token.
+
+## API publishing boundaries
+
+- **X accounts.** Give each product its own distinct editorial purpose and select one X target per draft. X prohibits duplicate or substantially similar automated posts across accounts. An exact-text check cannot determine whether two posts are substantively different. Review the [automation rules](https://help.x.com/en/rules-and-policies/x-automation) before enabling any workflow.
+- **Replies and threads.** A thread sends each continuation as a reply to the preceding confirmed post. The first-post reply gate does not disable thread continuations. X documents [self-serve reply restrictions](https://docs.x.com/x-api/posts/manage-tweets/introduction) based on a prior mention or quote. Verify self-thread behavior with the selected account before relying on it. X requires prior written approval to operate an automated AI reply bot. An API entitlement or a Postdesk setting cannot grant that approval.
+- **Quotes and disclosures.** [X's create endpoint](https://docs.x.com/x-api/posts/create-post) reserves quote posts for Enterprise customers. For agent requests, use `made_with_ai` for AI-generated media and `paid_partnership` for paid promotion where applicable. These flags apply to all posts in the X target. Users review any required disclosures in the final content.
+- **Media.** Postdesk accepts up to four JPEG or PNG images per post, up to 5,000,000 bytes each, with descriptions up to 1,000 characters. X uses [media upload](https://docs.x.com/x-api/media/upload-media) and [metadata](https://docs.x.com/x-api/media/create-media-metadata). LinkedIn uses [Images](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/images-api) and [MultiImage](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/multiimage-post-api). Write-only LinkedIn grants cannot poll image status. Image processing can delay or prevent a post even after a successful upload.
+- **LinkedIn text.** The [Posts API](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api) replaces the older UGC endpoint shown in some self-service examples. Postdesk escapes [reserved markup](https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format) to preserve literal text. It does not build tagged mentions or article previews. Verify the app's access to the versioned Posts and Images endpoints before depending on them.
+- **Delivery.** Publication across platforms, images and thread entries is sequential. A later failure can leave earlier parts visible. Keep the saved receipts and inspect each destination after a timeout, missing receipt or server error. Never assume an ambiguous write failed. Avoid resubmitting the draft until you have checked what was published.
+
+## API budget and limits
+
+At review on December 23, 2026, [X's pay-per-use pricing](https://docs.x.com/x-api/getting-started/pricing) listed $0.015 per ordinary create, $0.20 per create containing a URL, $0.005 per media metadata request and $0.010 per standard user read. Each thread entry is a separate request. Check the console for current charges, set a provider spending limit and review auto-recharge before granting access. These rates do not establish a monthly total or cover every possible request.
+
+Check the [X rate table](https://docs.x.com/x-api/fundamentals/rate-limits) for per-user and per-app limits. LinkedIn's [rate-limit guidance](https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits) directs developers to the app's analytics for actual endpoint quotas. Confirm LinkedIn terms and any fees for the specific app. Postdesk makes no assumption that provider access is free.
+
+## Acceptance and rollback
+
+Run `node --test test/providers.test.mjs` to verify request formation and failure handling without contacting social networks. Before using API delivery, verify authorization separately for each destination. Review and approve a single proposed post, its audience, media and expected cost before each initial live test. Confirm author, exact text, attachments and link on the destination itself. Test threads separately because individual entries can succeed or fail independently.
+
+To stop delivery, stop the live worker first. Resolve pending items before restarting it. Revoke the app grant in each affected network's connected-app settings and revoke the affected agent key. Handle already published posts directly in the provider account with the owner's approval. Removing access cannot undo publication or API charges.

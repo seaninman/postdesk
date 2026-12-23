@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { once } from 'node:events'
+import { chromium } from 'playwright-core'
+import { Store, random } from '../server/store.mjs'
+import { seed } from '../server/sample.mjs'
+import { createApp } from '../server/http.mjs'
+import { createServer } from 'node:net'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+
+const temp = mkdtempSync(join(tmpdir(), 'postdesk-ui-'))
+const socket = createServer().listen(0, '127.0.0.1')
+await once(socket, 'listening')
+const port = socket.address().port,
+  origin = 'http://127.0.0.1:' + port
+socket.close()
+const store = new Store()
+await seed(store)
+const { server } = createApp({ store, folder: temp, origin })
+server.listen(port, '127.0.0.1')
+let browser
+try {
+  const exe = [
+    process.env.CHROME_PATH,
+    chromium.executablePath(),
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+  ].find((p) => p && existsSync(p))
+  assert(exe, 'Set CHROME_PATH to a local Chrome or Chromium executable')
+  browser = await chromium.launch({ headless: true, executablePath: exe })
+  const p = await browser.newPage({ viewport: { width: 1440, height: 910 } })
+  const errors = []
+  p.on('pageerror', (err) => errors.push(err.message))
+  p.on('request', (r) => {
+    if (new URL(r.url()).origin !== origin) errors.push('Unexpected outbound URL')
+  })
+  p.setDefaultTimeout(4000)
+  const btn = (name) => p.getByRole('button', { name, exact: true })
+  const click = async (name) => btn(name).click()
+  const dlg = p.locator('dialog')
+  const text = (selector) => p.locator(selector).innerText()
+  await p.goto(origin)
+  await p.waitForSelector('article')
+  assert.equal(await p.locator('article').count(), 2)
+  assert.equal(await p.locator('.device .gallery img').count(), 1)
+  await p.locator('.target').nth(1).click()
+  await p.waitForSelector('.device.li')
+  await click('Desktop preview')
+  await p.waitForSelector('.device.large')
+  await click('Plan')
+  await p.waitForSelector('.calendar')
+  await click('Next week')
+  await click('Previous week')
+  await click('Analyze')
+  await p.waitForSelector('.numbers')
+  await click('Write')
+  await click('Accounts')
+  await click('Add account')
+  await p.getByLabel('Display name').fill('Other team')
+  await p.getByLabel('X handle').fill('other_team')
+  await click('Add demo profile')
+  await dlg.getByText('@other_team', { exact: false }).click()
+  await click('New draft')
+  await p.getByLabel('Draft title').fill('Smoke test')
+  await p.getByLabel('Post 1', { exact: true }).fill('First entry')
+  await click('Add to thread')
+  await p.getByLabel('Post 2', { exact: true }).fill('Second entry')
+  await p.getByRole('button', { name: 'Add image' }).first().click()
+  await p
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'test.png', mimeType: 'image/png', buffer: store.image(1).bytes })
+  await p.getByLabel('Image description').fill('Sample alt')
+  await click('Attach image')
+  await p.locator('.postbody img').first().waitFor()
+  await click('Choose destinations')
+  await dlg.getByText('LinkedIn · ID 4').click()
+  await click('Apply destinations')
+  await p.locator('.target').nth(1).click()
+  await p.getByLabel('Post 1', { exact: true }).fill('Separate LinkedIn version')
+  await click('Schedule')
+  await click('Review schedule')
+  assert.match(await dlg.innerText(), /Second entry/)
+  assert.match(await dlg.innerText(), /Separate LinkedIn version/)
+  assert.match(await dlg.innerText(), /Sample alt/)
+  await click('Simulate schedule')
+  await click('Cancel schedule')
+  await p.locator('button.primary').filter({ hasText: 'Review' }).click()
+  await click('Simulate publish')
+  await p.getByText('Simulated locally on', { exact: false }).waitFor()
+  const posted = store.drafts().find((d) => d.title === 'Smoke test')
+  assert.equal(posted.status, 'posted')
+  assert.deepEqual(
+    posted.receipts.map((r) => r.accountId),
+    [5, 5, 4],
+  )
+  console.log(
+    'Passed desktop, calendar, profile creation, thread, images, cross-post, schedule, cancel and simulated delivery',
+  )
+  await click('Agents')
+  await click('New agent')
+  await p.getByLabel('Agent name').fill('Test writer')
+  await dlg.getByText('Other team').click()
+  await click('Create draft-only key')
+  await dlg.getByText('Agent key saved').waitFor()
+  const file = await dlg.locator('code').innerText()
+  assert(file.startsWith(temp))
+  await click('Done')
+  const client = new Client({ name: 'ui-test', version: '1.0' })
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: ['server/mcp.mjs'],
+      env: { POSTDESK_TOKEN_FILE: file, POSTDESK_URL: origin },
+    }),
+  )
+  try {
+    const sets = await client.callTool({ name: 'list_social_sets', arguments: {} })
+    assert.equal(JSON.parse(sets.content[0].text).count, 1)
+    const input = {
+      social_set_id: 5,
+      idempotency_key: 'create-1',
+      draft_title: 'From MCP',
+      platforms: { x: { posts: [{ text: 'Draft via stdio' }] } },
+    }
+    const result = await client.callTool({ name: 'create_draft', arguments: input })
+    assert.equal(JSON.parse(result.content[0].text).status, 'draft')
+    const repeat = await client.callTool({ name: 'create_draft', arguments: input })
+    assert.equal(JSON.parse(repeat.content[0].text).id, JSON.parse(result.content[0].text).id)
+    const blocked = await client.callTool({
+      name: 'create_draft',
+      arguments: { ...input, social_set_id: 1, idempotency_key: 'create-2' },
+    })
+    assert.equal(blocked.isError, true)
+    await click('Agents')
+    await click('Revoke')
+    await click('Revoke access')
+    await dlg.getByText('New agent').waitFor()
+    const denied = await client.callTool({ name: 'list_social_sets', arguments: {} })
+    assert.equal(denied.isError, true)
+  } finally {
+    await client.close()
+  }
+  console.log(
+    'Passed owner grant, real stdio MCP and HTTP handoff, duplicate prevention, scoped denial and revocation',
+  )
+  await p.setViewportSize({ width: 390, height: 844 })
+  await p.reload()
+  await p.waitForSelector('article')
+  assert.equal(await p.getByLabel('Draft title').inputValue(), 'From MCP')
+  await click('Toggle preview')
+  await p.getByText('Draft via stdio', { exact: true }).last().waitFor()
+  await click('Close preview')
+  await click('Show sidebar')
+  await p.locator('.switcher').click()
+  await dlg.getByText('Sundial', { exact: true }).click()
+  await p.getByText('Sundial', { exact: true }).first().waitFor()
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  assert.deepEqual(errors, [])
+  console.log('Passed mobile layout, preview, account switching and no outbound browser requests')
+} finally {
+  await browser?.close()
+  server.closeAllConnections()
+  server.close()
+  store.db.close()
+  rmSync(temp, { recursive: true, force: true })
+}
