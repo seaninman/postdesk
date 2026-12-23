@@ -302,10 +302,13 @@ test('only an explicit owner check can enable immediate replies for a specific a
   )
   assert.throws(() => validate({ ...target, accountId: other }), /Replies are disabled/)
   assert.throws(
-    () => store.change(d.id, d.version, 'approve', new Date(Date.now() + 60000).toISOString()),
-    /immediate approval/,
+    () => store.change(d.id, d.version, 'approve', new Date(Date.now() + 86400000).toISOString()),
+    /reply check expires/,
   )
-  assert.equal(store.change(d.id, d.version, 'approve', 'now').status, 'scheduled')
+  assert.equal(
+    store.change(d.id, d.version, 'approve', new Date(Date.now() + 60000).toISOString()).status,
+    'scheduled',
+  )
   const pending = store.create({ targets: [{ ...target, replyPreview: undefined, replyTo: '7777' }] })
   const manual = store.handoff(pending.id, pending.version)
   assert.deepEqual(

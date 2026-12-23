@@ -1,3 +1,5 @@
+import { review } from './review.mjs'
+import { formatFields } from './post-formats.mjs'
 import { submitPost } from './auto-publish.mjs'
 import { replyPreview } from './reply-preview.mjs'
 import { z } from 'zod'
@@ -11,10 +13,10 @@ const id = z.number().int().positive()
 const idString = z.string().regex(/^[1-9]\d{0,15}$/)
 const mediaIds = z
   .array(z.union([id, idString]))
-  .max(4)
+  .max(20)
   .optional()
 const post = z.strictObject({
-  text: z.string().max(10000),
+  text: z.string().max(100000),
   media_ids: mediaIds,
 })
 const xPost = post.extend({
@@ -22,12 +24,23 @@ const xPost = post.extend({
   paid_partnership: z.boolean().optional(),
   made_with_ai: z.boolean().optional(),
 })
+const poll = z
+  .strictObject({
+    options: z.array(z.string().max(60)).min(2).max(4),
+    duration_minutes: id,
+    question: z.string().max(280).optional(),
+  })
+  .optional()
 const channel = z.strictObject({
+  poll,
   enabled: z.boolean().optional(),
   account_id: id.optional(),
   posts: z.array(post).length(1).optional(),
 })
 const x = channel.extend({
+  reply_settings: formatFields.replySettings,
+  article: formatFields.article,
+  finisher: formatFields.finisher,
   posts: z.array(xPost).min(1).max(25).optional(),
   settings: z
     .strictObject({
@@ -38,7 +51,20 @@ const x = channel.extend({
 })
 const platforms = z.strictObject({
   x: x.optional(),
-  linkedin: channel.optional(),
+  linkedin: channel
+    .extend({
+      mentions: z
+        .array(
+          z.strictObject({
+            name: z.string().max(200),
+            organization_id: z.string().regex(/^[1-9]\d{0,21}$/),
+          }),
+        )
+        .max(20)
+        .optional(),
+      repost_urn: z.string().max(60).optional(),
+    })
+    .optional(),
 })
 const fields = {
   draft_title: z.string().max(160).optional(),
@@ -55,6 +81,7 @@ export const statuses = z.enum([
   'draft',
   'planned',
   'scheduled',
+  'waiting',
   'manual',
   'opened',
   'sending',
@@ -94,10 +121,34 @@ function readTargets(input, primary, accounts) {
         const media = (media_ids ?? []).map(Number)
         if (media.some((n) => !Number.isSafeInteger(n)) || new Set(media).size !== media.length)
           fail(422, 'Provide unique valid media IDs.')
-        if (!text.trim() && !media.length) fail(422, 'Add text or media to every post.')
+        if (
+          !text.trim() &&
+          !media.length &&
+          !config.repost_urn &&
+          !(p === 'linkedin' && config.poll?.question)
+        )
+          fail(422, 'Add text or media to every post.')
         return { text, mediaIds: media }
       })
-      if (p !== 'x') return { accountId, posts }
+      const options = config.poll
+        ? {
+            poll: {
+              options: config.poll.options,
+              durationMinutes: config.poll.duration_minutes,
+              question: config.poll.question,
+            },
+          }
+        : {}
+      if (p !== 'x')
+        return {
+          accountId,
+          posts,
+          ...options,
+          ...(config.repost_urn !== undefined && { repostUrn: config.repost_urn }),
+          ...(config.mentions && {
+            mentions: config.mentions.map((m) => ({ name: m.name, organizationId: m.organization_id })),
+          }),
+        }
       const [first, ...rest] = config.posts
       if (rest.some((item) => item.quote_post_url !== undefined))
         fail(422, 'Only the first X post can be a quote.')
@@ -117,6 +168,10 @@ function readTargets(input, primary, accounts) {
       return {
         accountId,
         posts,
+        ...options,
+        ...(config.reply_settings && { replySettings: config.reply_settings }),
+        ...(config.article && { article: config.article }),
+        ...(config.finisher !== undefined && { finisher: config.finisher }),
         ...(quoteId && { quoteId }),
         ...(replyTo && { replyTo }),
         ...(context && { replyPreview: context }),
@@ -173,6 +228,20 @@ function present(draft, accountId, accounts) {
     platforms[platform] = {
       enabled: true,
       account_id: target.accountId,
+      ...(target.poll && {
+        poll: {
+          options: target.poll.options,
+          duration_minutes: target.poll.durationMinutes,
+          ...(target.poll.question && { question: target.poll.question }),
+        },
+      }),
+      ...(target.article && { article: target.article }),
+      ...(target.finisher && { finisher: target.finisher }),
+      ...(target.replySettings && { reply_settings: target.replySettings }),
+      ...(target.repostUrn && { repost_urn: target.repostUrn }),
+      ...(target.mentions && {
+        mentions: target.mentions.map((m) => ({ name: m.name, organization_id: m.organizationId })),
+      }),
       posts: target.posts.map((post, index) => ({
         text: post.text,
         media_ids: post.mediaIds?.map(String) ?? [],
@@ -239,7 +308,7 @@ function queue(url, drafts, accountId, accounts) {
     fail(422, 'Use an ordered date range in YYYY-MM-DD format.')
   const days = new Map()
   for (const draft of drafts) {
-    if (!['scheduled', 'planned'].includes(statusOf(draft))) continue
+    if (!['scheduled', 'planned', 'waiting'].includes(statusOf(draft))) continue
     const item = present(draft, accountId, accounts)
     const at = new Date(item.scheduled_date).toISOString()
     const day = at.slice(0, 10)
@@ -266,9 +335,10 @@ function summary({ id, name, handle, platform, method }) {
 // explicit. Never serialize the raw account, draft, or provider record here.
 export async function routeAgent({ method, url, body, agent, store, idempotencyKey, paused = true }) {
   if (!agent || !Array.isArray(agent.accountIds)) fail(401, 'Agent authentication required.')
-  const route = /^\/v2\/social-sets(?:\/([1-9]\d*)(?:\/(queue|drafts)(?:\/([1-9]\d*))?)?)?\/?$/.exec(
-    url.pathname,
-  )
+  const route =
+    /^\/v2\/social-sets(?:\/([1-9]\d*)(?:\/(queue|drafts)(?:\/([1-9]\d*)(?:\/(comments))?)?)?)?\/?$/.exec(
+      url.pathname,
+    )
   if (!route || (route[2] === 'queue' && route[3])) fail(404, 'Unknown agent route.')
   const accounts = new Map(
     store
@@ -328,6 +398,7 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
   }
   const draft = entries().find((d) => d.id === Number(route[3]))
   if (!draft) fail(404, 'Draft unavailable.')
+  if (route[4]) return review(store, draft.id, method, body, agent)
   if (method === 'GET') return view(draft)
   if (method !== 'PATCH') fail(405, 'Use GET or PATCH on a draft.')
   if (draft.status !== 'draft') fail(409, 'Only unapproved drafts can be edited.')

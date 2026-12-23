@@ -51,7 +51,9 @@ export function* postingTimes(weeklySlots, start, days) {
 export function reservations(drafts, ids) {
   const occupied = new Set()
   for (const d of drafts) {
-    const time = d.status === 'scheduled' ? d.scheduledAt : d.status === 'draft' && d.planAt
+    const time = ['scheduled', 'waiting'].includes(d.status)
+      ? d.scheduledAt
+      : d.status === 'draft' && d.planAt
     if (time && d.targets.some((t) => ids.includes(t.accountId))) {
       // Block all candidate slots closer than one minute to this reservation.
       const minute = Date.parse(time) / 60000

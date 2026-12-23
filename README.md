@@ -1,6 +1,6 @@
 # Postdesk
 
-Postdesk is a self-hosted editor for people managing several X accounts and a personal LinkedIn profile. Write a draft yourself or give each product's AI agent access to its own accounts. Review every post in one workspace.
+Postdesk is a self-hosted editor for people managing several X accounts, personal LinkedIn profiles and LinkedIn company Pages. Write a draft yourself or give each product's AI agent access to its own accounts. Review every post in one workspace.
 
 **X API is the default for new X profiles.** Authorize each handle once, then review and publish as that account even when Chrome is signed in to a different one. Schedule threads, attach photos or upload an MP4. API delivery starts paused. A manual browser option is available without developer credentials.
 
@@ -36,7 +36,7 @@ For a separate sandbox with fictional accounts, run `npm run demo` instead of `n
 2. Save the OAuth client ID and client secret in that settings screen. Postdesk encrypts the pair locally. Review [X pricing](https://docs.x.com/x-api/getting-started/pricing) and set spending limits before authorization. Account lookups can incur charges.
 3. Select **Accounts → Add account → X API → Continue to provider**. Check the handle on X and authorize it. Repeat for each product using the same app.
 4. Select **Workspace settings → API delivery → Enable API delivery** when ready. This applies to all connected providers. A server override may lock this control.
-5. Select the API profile and choose **New draft**. Attach up to four JPEG or PNG images, or one MP4 per X post. Use **Review & publish** or **Schedule**. Verify the author, content, audience and media before approving delivery.
+5. Select the API profile and choose **New draft**. Attach up to 20 JPEG or PNG images, or one MP4 per X post. Use **Review & publish** or **Schedule**. Verify the author, content, audience and media before approving delivery.
 
 ![X account setup with API publishing selected and browser publishing available](docs/accounts.png)
 
@@ -46,7 +46,7 @@ For a separate sandbox with fictional accounts, run `npm run demo` instead of `n
 
 Open an agent's reply draft, or choose **Reply, quote or add disclosures → Reply** and paste the original X link. Postdesk shows the original above your reply when available. Click the author to view the source on X. Use **Edit link** to change the original without rewriting your reply.
 
-If the operator has [enabled paid checks](docs/providers.md#reply-previews), select **Check reply** and confirm the X credit use. A checked post can show profile photos and media. Use **Review & publish** for an eligible mention or quote. X can still decline delivery.
+If the operator has [enabled paid checks](docs/providers.md#reply-previews), select **Check reply** and confirm the X credit use. A checked post can show profile photos and media. Use **Review & publish** for an eligible mention or quote, or schedule at least five minutes before the 24-hour check expires. X can still decline delivery.
 
 For a single X destination without confirmed API eligibility, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Opening the X composer automatically moves the reply to **Posted** as **Unverified**. No link is required. If you cancel, select the reply under **Posted** and choose **Move back to drafts**. See [preview privacy and reply limits](docs/providers.md#reply-previews).
 
@@ -87,15 +87,23 @@ A writer can create drafts, upload media, revise its own editable work, propose 
 
 For unattended original X posts, open **Agents → Publishing → Set up** for the intended writer and API profile. Set a rolling 24-hour limit and confirm. The writer must [request immediate publication](docs/agents.md#automatic-x-publishing) explicitly. Existing drafts stay unchanged. Anyone with the authorized key can publish publicly and spend your X credits.
 
+## Review and plan
+
+- Open **Comments** below the draft title to give a writer feedback. The originating agent can read and reply only while the draft is in scope. The owner resolves conversations. See [writer feedback](docs/agents.md#draft-feedback).
+- Select the timestamp or **Activity** to compare and restore one of the last 20 content edits saved after upgrading. Restoring creates a new draft version, keeps the current planned time and never approves publication.
+- Choose **Workspace settings → Appearance** for System, Light or Dark. Appearance stays in your browser.
+- Use [polls, reply audiences, thread finishers and X Articles](docs/post-formats.md) or [LinkedIn company Pages, mentions, PDF carousels, video and reposts](docs/linkedin-pages.md). The owner reviews these formats before publishing.
+- Use [Plan](docs/calendar.md) to group a launch and schedule follow-ups. A linked quote becomes a manual draft when X requires the browser. Cancel outstanding launches before rolling back to a version without launch support.
+
 ## Scope
 
-Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to four JPEG or PNG images (5 MB each) or one X video per entry. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 32 MB on Cloudflare SQLite or 100 MB locally and with the paid processor. Previews approximate the destination feed.
+Postdesk serves one trusted owner and scoped writers. It supports text, X threads and up to 20 JPEG or PNG images (5 MB each) or one video per entry. Put photos and video in separate thread posts on X. Postdesk accepts H.264 MP4 files with optional AAC audio, 0.5 seconds to 20 minutes long, up to 32 MB on Cloudflare SQLite or 100 MB locally and with the paid processor. Previews approximate the destination feed.
 
 **[Plan](docs/calendar.md)** offers Week, Month and Flex views, per-account weekday slots and drag-and-drop scheduling. Moving a planned draft keeps it unapproved. Moving a scheduled post requires owner confirmation. Drag a card onto another to swap their times, or use the clock button. Undo the latest calendar change within 60 seconds.
 
 **[Analyze](docs/analytics.md)** opens by default in a configured workspace. Compare engagement, rank posts and review suggested times. X reports support a daily budget and CSV export. [LinkedIn member analytics](docs/analytics.md#linkedin-member-analytics) requires a separate approved Community Management app. Both refresh schedules start off. Opening a report uses saved data.
 
-LinkedIn videos, organization pages and multi-tenant hosting are outside the current scope. The project is independent of X, LinkedIn and Typefully.
+Multi-tenant hosting is outside the current scope. The project is independent of X, LinkedIn and Typefully.
 
 ## Contribute
 

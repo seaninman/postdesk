@@ -84,12 +84,12 @@ async function fixture(t) {
   return { post, get, owner, store, folder, x, linkedin, writer }
 }
 
-test('video requests require owner or X writer access before parsing, with a hard size cap and private temporary files', async (t) => {
+test('video requests require owner or connected writer access before parsing, with a hard size cap and private temporary files', async (t) => {
   const { post, owner, store, folder, writer, linkedin } = await fixture(t)
   const junk = Buffer.from('not an MP4')
   assert.equal((await post('/api/media', mp4, junk)).status, 401)
   assert.equal((await post('/v2/media', mp4, junk)).status, 401)
-  assert.equal((await post('/v2/media', { ...mp4, ...writer(linkedin) }, junk)).status, 403)
+  assert.equal((await post('/v2/media', { ...mp4, ...writer(linkedin) }, junk)).status, 422)
   assert.equal((await post('/api/media', { ...owner, origin: 'https://example.org' }, junk)).status, 403)
   assert.equal((await post('/api/media', owner, junk)).status, 422)
   await assert.rejects(uploadVideo({ headers: { 'content-length': '100000001' } }, folder), {
@@ -149,7 +149,7 @@ test(
     })
     const img = store.insertImage(Buffer.from('sample'), 'image/jpeg', '')
     assert.throws(() => store.create(draft(x, file.id, img.id)), /one video/)
-    assert.throws(() => store.create(draft(linkedin, file.id)), /X only/)
+    assert.equal(store.create(draft(linkedin, file.id)).targets[0].posts[0].mediaIds[0], file.id)
     const d = store.create(draft(x, file.id))
     store.change(d.id, d.version, 'approve', 'now')
     let refreshed = false,

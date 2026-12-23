@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { DateTime } from 'luxon'
-import { acct, api, Avatar, empty, fmt, label, Modal, timing } from './kit'
+import { acct, api, Avatar, empty, fmt, label, Modal, timing, PostMedia } from './kit'
+import { FormatPreview, Finisher } from './FormatPreview'
 import { localFormat, localMinute, reservations } from '../server/calendar.mjs'
 
 export function canSwap(a, b, now) {
@@ -18,7 +19,7 @@ export function canSwap(a, b, now) {
 const stamp = (draft, zone) => fmt(timing(draft), zone, 'ccc, LLL d, yyyy · h:mm a ZZZZ')
 const titleOf = (d) => (d.status === 'scheduled' ? 'Scheduled' : 'Planned')
 
-function Summary({ draft, other, state, zone, openEditor }) {
+export function Summary({ draft, other, state, zone, openEditor }) {
   return (
     <div className="planSummary">
       {openEditor && (
@@ -50,12 +51,22 @@ function Summary({ draft, other, state, zone, openEditor }) {
             </div>
             {t.replyTo && <small>Reply to post {t.replyTo}</small>}
             {t.quoteId && <small>Quote post {t.quoteId}</small>}
+            {t.paidPartnership && <small>Paid partnership</small>}
+            {t.madeWithAi && <small>Made with AI</small>}
+            {t.mentions?.map((m) => (
+              <small key={m.organizationId + m.name}>
+                @{m.name} · LinkedIn Page {m.organizationId}
+              </small>
+            ))}
+            {t.repostUrn && <small>Repost · {t.repostUrn}</small>}
             {t.posts.map((p, i) => (
               <div className="planText" key={i}>
-                {p.text}
-                {p.mediaIds.length > 0 && <small>Attachments · {p.mediaIds.length}</small>}
+                {!t.article && p.text}
+                <PostMedia post={p} state={state} />
               </div>
             ))}
+            <FormatPreview t={t} showBody />
+            <Finisher t={t} />
           </div>
         )
       })}
@@ -84,6 +95,7 @@ export default function PlanDialog({ entry, state, zone, close, notify, reload, 
     ? entry.drafts
         .filter(
           (d) =>
+            !state.launches?.some((l) => l.root === d.id) &&
             canSwap(item, d, entry.openedAt) &&
             d.targets.some((t) => accounts.some((a) => a.id === t.accountId)),
         )

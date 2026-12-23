@@ -60,6 +60,7 @@ export function recordMedia(store, { mime, alt, bytes }, agent, recheck) {
     const writer = recheck()
     check(writer?.id === agent?.id, 'Invalid grant', 403)
     if (mime === 'video/mp4') store.checkVideoGrant(writer)
+    if (mime === 'application/pdf') store.checkDocumentGrant(writer)
     const { used } = store.get('SELECT coalesce(sum(size),0) AS used FROM media WHERE key IS NULL')
     check(
       used + bytes.length <= mediaLimits.storageBytes &&

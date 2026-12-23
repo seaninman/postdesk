@@ -342,7 +342,7 @@ test('X refuses to retry a video post after an ambiguous publish response', asyn
   assert.equal(api.calls.at(-1).url, 'https://api.x.com/2/tweets')
 })
 
-test('Video attachments must be a single non-empty MP4 up to 100 MB, exclusively on X', async () => {
+test('Video attachments must be a single non-empty MP4 up to 100 MB', async () => {
   const api = mock()
   for (const images of [
     [video, image],
@@ -355,7 +355,7 @@ test('Video attachments must be a single non-empty MP4 up to 100 MB, exclusively
   ]) {
     await assert.rejects(api.publish({ ...x, images }))
   }
-  await assert.rejects(api.publish({ ...li, images: [video] }), /only available for X/)
+  await assert.rejects(api.publish({ ...li, images: [video] }), /at least 75 KB/)
   assert.equal(api.calls.length, 0)
 })
 
@@ -377,13 +377,13 @@ test('LinkedIn sends personal feed posts as literal text and verifies the respon
 })
 
 test('LinkedIn single and multiple images use distinct shapes and authorized uploads', async () => {
-  for (const count of [1, 4]) {
+  for (const count of [1, 4, 20]) {
     const ids = Array.from({ length: count }, (_, i) => 'img' + i)
     const api = mock([
       ...ids.flatMap((id) => [liUpload(id), new Response(null, { status: 201 })]),
       liPost(),
     ])
-    await api.publish({ ...li, images: ids.map(() => image) })
+    await api.publish({ ...li, images: ids.map(() => (count > 4 ? { load: async () => image } : image)) })
     for (const [index, id] of ids.entries()) {
       const init = api.calls[index * 2]
       const upload = api.calls[index * 2 + 1]
@@ -422,7 +422,7 @@ test('Invalid targets, expired tokens and invalid media fail before the first up
     { replyTo: '2', quoteId: '1' },
     { replyTo: 'invalid' },
     { tokens: { ...fresh, expiresAt: 0 } },
-    { images: Array(5).fill(image) },
+    { images: Array(21).fill(image) },
     { images: [image, { ...image, mime: 'text/html' }] },
     { images: [{ ...image, alt: 'a'.repeat(1001) }] },
   ]) {

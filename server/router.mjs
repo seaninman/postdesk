@@ -1,4 +1,6 @@
+import { linkedInPages } from './linkedin-pages.mjs'
 import { linkedInAnalytics } from './linkedin-analytics.mjs'
+import { review } from './review.mjs'
 import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
@@ -40,6 +42,7 @@ export function createRouter({
   const usage = usageMeter(store)
   const { providers, saveX, saveLinkedIn } = workspaceProviders(store, env, customProviders, usage.record)
   const analytics = analyticsMeter(store, providers, usage.record)
+  const pages = linkedInPages(store, providers.linkedInPage, origin, flows)
   const insights = linkedInAnalytics(store, providers.linkedInMetrics, origin, flows)
   const deliveryLocked = pauseOverride !== undefined
   let linkedInRevision = 0
@@ -163,6 +166,17 @@ export function createRouter({
         }),
       )
     }
+    if (path === '/api/review')
+      return send(
+        review(
+          store,
+          Number(url.searchParams.get('id')),
+          method,
+          body,
+          null,
+          url.searchParams.get('revision'),
+        ),
+      )
     if (path === '/api/check-reply' && !read) {
       check(store.checksEnabled, 'Reply checks disabled', 403)
       const { draftId, id, accountId, version } = body
@@ -257,6 +271,14 @@ export function createRouter({
       sessions.delete(session)
       headers.set('Set-Cookie', 'pd_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax')
       return send({ ok: true })
+    }
+    if (read && path === '/oauth/linkedin-page/callback') {
+      const connected = await pages.finish(url, session, recheck)
+      return redirect('/?connection=' + (connected ? 'success' : 'linkedin-page'))
+    }
+    if (path === '/api/linkedin-page' && !read) {
+      limit('linkedin-page', 6)
+      return send(pages.start(body, session))
     }
     if (read && path === '/oauth/linkedin-analytics/callback') {
       const id = await insights.finish(url, session, recheck)
@@ -353,6 +375,7 @@ export function createRouter({
         removedBrowsers: store.accounts(true),
         agents: store.agents(),
         drafts: store.drafts(),
+        launches: store.all('SELECT * FROM launchLinks ORDER BY root,delay,child'),
         zone: store.zone,
         media: store.all('SELECT id,mime,alt FROM media'),
         events: store.all('SELECT * FROM events ORDER BY id DESC LIMIT 200'),
@@ -363,6 +386,23 @@ export function createRouter({
           ]),
         ),
         replies: store.replies,
+        conversations: Object.fromEntries(
+          store
+            .all(
+              'SELECT draft,count(*) AS n FROM draftComments WHERE parent IS NULL AND resolved=0 GROUP BY draft',
+            )
+            .map((r) => [r.draft, r.n]),
+        ),
+        replyExpiry: store.checksEnabled
+          ? Object.fromEntries(
+              store
+                .all(
+                  'SELECT account,post,expires FROM replyChecks WHERE eligible=1 AND expires>?',
+                  Date.now(),
+                )
+                .map((r) => [r.account + ':' + r.post, r.expires]),
+            )
+          : {},
         replyChecks: store.checksEnabled
           ? Object.fromEntries(
               store
@@ -415,7 +455,10 @@ export function createRouter({
       if (path === '/api/linkedin-photo') {
         check(live && Number.isSafeInteger(id), 'Choose a connected LinkedIn member.')
         const profile = () =>
-          store.get("SELECT * FROM accounts WHERE id=? AND platform='linkedin' AND method='api'", id)
+          store.get(
+            "SELECT * FROM accounts WHERE id=? AND platform='linkedin' AND method='api' AND remote NOT LIKE 'organization:%'",
+            id,
+          )
         const account = profile()
         check(account, 'Connect the LinkedIn profile first.')
         limit('linkedin-photo', 6)
@@ -447,7 +490,7 @@ export function createRouter({
         check(
           !store.get(`SELECT 1 FROM drafts d, json_each(d.data,'$.targets') t
           JOIN accounts a ON a.id=json_extract(t.value,'$.accountId')
-          WHERE a.platform='linkedin' AND d.status IN ('scheduled','sending') LIMIT 1`),
+          WHERE a.platform='linkedin' AND a.remote NOT LIKE 'organization:%' AND d.status IN ('scheduled','sending','waiting') LIMIT 1`),
           'Finish or cancel queued LinkedIn posts before changing the LinkedIn app.',
           409,
         )
@@ -459,7 +502,7 @@ export function createRouter({
       if (path === '/api/x-app') {
         check(live && saveX, 'X credentials are managed by the server.', 403)
         check(
-          !store.get("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending')"),
+          !store.get("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending','waiting')"),
           'Finish or cancel queued delivery before changing the X app.',
           409,
         )
@@ -472,12 +515,14 @@ export function createRouter({
         check(typeof body.enabled === 'boolean', 'Choose a delivery setting')
         if (body.enabled) {
           check(
-            store.accounts().some((a) => a.method === 'api' && providers.configured(a.platform)),
+            store
+              .accounts()
+              .some((a) => a.method === 'api' && (a.page || providers.configured(a.platform))),
             'Connect an API profile first.',
             409,
           )
           check(
-            !store.get("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending')"),
+            !store.get("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending','waiting')"),
             'Review and cancel queued deliveries before enabling the worker.',
             409,
           )
@@ -518,7 +563,7 @@ export function createRouter({
         if (platform === 'linkedin' && body.reconnectId != null) {
           check(Number.isSafeInteger(body.reconnectId), 'Choose a LinkedIn profile.')
           member = store.get(
-            "SELECT remote FROM accounts WHERE platform='linkedin' AND method='api' AND id=?",
+            "SELECT remote FROM accounts WHERE platform='linkedin' AND method='api' AND remote NOT LIKE 'organization:%' AND id=?",
             body.reconnectId,
           )?.remote
           check(member, 'Choose a LinkedIn profile.')

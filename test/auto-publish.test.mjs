@@ -65,6 +65,12 @@ test('only the selected writer and X API profile can explicitly submit an origin
       ...now('Cross'),
       platforms: { ...post('Cross').platforms, linkedin: { account_id: 3, posts: [{ text: 'Other' }] } },
     },
+    ...[
+      { article: { title: 'Title' } },
+      { poll: { options: ['Yes', 'No'], duration_minutes: 60 } },
+      { reply_settings: 'following' },
+      { posts: [{ text: 'Photos', media_ids: [1, 2, 3, 4, 5] }] },
+    ].map((options) => ({ ...now('New'), platforms: { x: { posts: [{ text: 'New' }], ...options } } })),
     now('a'.repeat(281)),
   ])
     await assert.rejects(request(body, 'invalid'), (e) => [403, 422].includes(e.status))

@@ -1,3 +1,6 @@
+import { LinkedInTools } from './LinkedInTools'
+import { Finisher, FormatPreview, hasFormats } from './FormatPreview'
+import { PostFormats } from './PostFormats'
 import React, { useState } from 'react'
 import {
   ImagePlus,
@@ -12,6 +15,7 @@ import {
   Plus,
   MoreHorizontal,
   MessageSquareReply,
+  MessageCircle,
   Smartphone,
   Monitor,
   Tag,
@@ -64,6 +68,10 @@ export function Editor({
     draft = d.status === 'draft'
   const browser = state.live && x && d.targets.length === 1
   const browserOnly = browser && a.method === 'browser'
+  const linkedLaunch = state.launches?.find((l) => l.root === d.id || l.child === d.id)
+  const manualQuote = browser && t.quoteId && (browserOnly || !state.quotes)
+  const canAddPost = x && !t.article && t.posts.length < (t.finisher ? 24 : 25)
+  const pollAboveMedia = t.poll && t.posts[1]?.mediaIds.length > 0
   const manualReply = browser && t.replyTo && (browserOnly || !canReply(state, t))
   const apiProfile =
     browserOnly &&
@@ -116,7 +124,12 @@ export function Editor({
           {draft && (
             <>
               {!browserOnly &&
-                !d.targets.some((target) => state.live && target.replyTo && !state.replies) && (
+                !manualQuote &&
+                !d.targets.some(
+                  (target) =>
+                    state.live &&
+                    ((target.replyTo && !canReply(state, target)) || (target.quoteId && !state.quotes)),
+                ) && (
                   <button className="btn secondary" onClick={() => open('schedule')}>
                     <CalendarClock size={16} />
                     Schedule
@@ -124,9 +137,11 @@ export function Editor({
                 )}
               <button
                 className="btn primary"
-                onClick={() => open(browserOnly || manualReply ? 'handoff' : 'review')}
+                onClick={() => open(browserOnly || manualReply || manualQuote ? 'handoff' : 'review')}
               >
-                {manualReply ? (
+                {manualQuote ? (
+                  'Quote on X'
+                ) : manualReply ? (
                   <>
                     Reply on X <MessageSquareReply size={15} />
                   </>
@@ -151,7 +166,7 @@ export function Editor({
               Move back to drafts
             </button>
           )}
-          {d.status === 'scheduled' && (
+          {d.status === 'scheduled' && !linkedLaunch && (
             <button className="btn secondary" onClick={() => change('cancel')}>
               Cancel schedule
             </button>
@@ -161,7 +176,7 @@ export function Editor({
               Restore draft
             </button>
           )}
-          {d.status === 'failed' && (
+          {d.status === 'failed' && !linkedLaunch && (
             <>
               {!d.receipts.length && (
                 <button className="btn secondary" onClick={() => change('edit')}>
@@ -182,7 +197,7 @@ export function Editor({
               <>
                 <div className="veil" onClick={() => setMenu(false)} />
                 <div className="pop" onClick={() => setMenu(false)}>
-                  {draft && browser && !browserOnly && !manualReply && (
+                  {draft && browser && !browserOnly && !manualReply && !manualQuote && !hasFormats(t) && (
                     <button onClick={() => open('handoff')}>
                       <ExternalLink size={15} /> {t.replyTo ? 'Reply on X' : 'Finish in browser'}
                     </button>
@@ -250,6 +265,15 @@ export function Editor({
                 </button>
               ))}
               {draft && icon(Tag, 'Edit tags', () => open('tags'))}
+              {d.status !== 'trashed' && (
+                <button
+                  className={state.conversations?.[d.id] ? 'blue' : ''}
+                  onClick={() => open('comments')}
+                >
+                  <MessageCircle size={14} />
+                  Comments {state.conversations?.[d.id] || ''}
+                </button>
+              )}
             </div>
             {d.status === 'manual' && (
               <div className="note">
@@ -258,6 +282,17 @@ export function Editor({
             )}
             {d.planAt && draft && (
               <div className="note">Suggested for {fmt(d.planAt, state.zone)} · Awaiting approval</div>
+            )}
+            {linkedLaunch && (
+              <div className="note">
+                {linkedLaunch.root === d.id
+                  ? 'Launch original'
+                  : (linkedLaunch.kind === 'post' ? 'Post' : 'Quote') +
+                    ' · ' +
+                    linkedLaunch.delay +
+                    ' min after original delivery'}{' '}
+                · Manage in Plan → Launch.
+              </div>
             )}
             {d.status === 'scheduled' && (
               <div className="note">
@@ -337,9 +372,19 @@ export function Editor({
                 }
               />
             )}
+            {a.method !== 'browser' && !t.replyTo && (!manualQuote || hasFormats(t)) && (
+              <PostFormats
+                key={d.id + ':' + t.accountId}
+                t={t}
+                state={state}
+                x={x}
+                draft={draft}
+                modify={modTarget}
+              />
+            )}
             {t.posts.map((p, i) => {
-              const count = x ? parseTweet(p.text).weightedLength : p.text.length,
-                max = x ? 280 : 3000
+              const count = x && !t.article ? parseTweet(p.text).weightedLength : p.text.length,
+                max = t.article ? 100000 : x ? 280 : 3000
               return (
                 <article key={i} className={i !== t.posts.length - 1 ? 'chained' : ''}>
                   <div className="spine">
@@ -363,6 +408,7 @@ export function Editor({
                       change={(text) => modPost(i, { text })}
                       disabled={!draft}
                     />
+                    {i === 0 && <FormatPreview t={t} />}
                     <PostMedia
                       state={state}
                       post={p}
@@ -372,27 +418,52 @@ export function Editor({
                           : null
                       }
                     />
+                    {draft && x && !t.article && p.mediaIds.length > 0 && canAddPost && (
+                      <small>
+                        For photos and video together,{' '}
+                        <button className="blue" onClick={() => add(i)}>
+                          add a separate thread post
+                        </button>
+                        .
+                      </small>
+                    )}
                     {draft && (
                       <div className="tools">
+                        {!x && <LinkedInTools {...{ t, open, state }} />}
                         {state.mediaEnabled !== false &&
-                          p.mediaIds.length < 4 &&
+                          !t.repostUrn &&
+                          !(i === 0 && t.poll) &&
+                          !p.mediaIds.some(
+                            (id) => state.media.find((m) => m.id === id)?.mime === 'application/pdf',
+                          ) &&
+                          p.mediaIds.length < (t.article ? 1 : 20) &&
                           !hasVideo(state, p) &&
                           icon(ImagePlus, 'Add image', () => open('media', i))}
                         {state.mediaEnabled !== false &&
-                          x &&
+                          !t.repostUrn &&
+                          !t.article &&
+                          !(i === 0 && t.poll) &&
                           !p.mediaIds.length &&
                           icon(Video, 'Add video', () => open('video', i))}
                         {x &&
                           i === 0 &&
+                          !t.article &&
                           icon(MessageSquareReply, 'Reply, quote or add disclosures', () =>
                             open('reference'),
                           )}
-                        {x && t.posts.length < 25 && icon(Plus, 'Add post below', () => add(i))}
-                        {x && i > 0 && icon(ArrowUp, 'Move post up', () => move(i, -1))}
+                        {canAddPost && icon(Plus, 'Add post below', () => add(i))}
                         {x &&
+                          i > 0 &&
+                          !(i === 1 && pollAboveMedia) &&
+                          icon(ArrowUp, 'Move post up', () => move(i, -1))}
+                        {x &&
+                          !(i === 0 && pollAboveMedia) &&
                           i < t.posts.length - 1 &&
                           icon(ArrowDown, 'Move post down', () => move(i, 1))}
-                        {x && t.posts.length > 1 && icon(Trash2, 'Remove post', () => open('remove', i))}
+                        {x &&
+                          t.posts.length > 1 &&
+                          !(i === 0 && pollAboveMedia) &&
+                          icon(Trash2, 'Remove post', () => open('remove', i))}
                         <div className="grow" />
                         <span className={count > max ? 'red count' : 'count'}>
                           {count} / {max}
@@ -414,7 +485,8 @@ export function Editor({
                 </article>
               )
             })}
-            {x && draft && t.posts.length < 25 && (
+            <Finisher t={t} receipts={d.receipts} />
+            {draft && canAddPost && (
               <button className="thread" onClick={() => add(t.posts.length - 1)}>
                 <Plus size={17} />
                 Add to thread
@@ -442,7 +514,7 @@ export function Editor({
             <Preview state={state} t={t} mobile={mobile} draftId={d.id} />
           </div>
           <div className="previewnote">
-            {browserOnly || manualReply || d.status === 'manual'
+            {browserOnly || manualReply || manualQuote || d.status === 'manual'
               ? 'Finish posting in X'
               : state.live
                 ? state.paused

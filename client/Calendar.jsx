@@ -10,12 +10,14 @@ import {
   Sparkles,
   ListFilter,
   Undo2,
+  Link2,
   X,
 } from 'lucide-react'
 import { acct, api, fmt, icon, label, Mark, Modal, timing } from './kit'
 import { localFormat, postingTimes, reservations } from '../server/calendar.mjs'
 import { useSuggestions } from './PostingTimes'
 import PlanDialog, { canSwap } from './PlanDialog'
+import LaunchDialog from './LaunchDialog'
 import './calendar.css'
 
 const modes = ['Week', 'Month', 'Flex']
@@ -25,6 +27,7 @@ const status = (d, live) =>
   ({
     draft: 'Planned',
     scheduled: 'Scheduled',
+    waiting: 'Waiting',
     posted: live ? 'Posted' : 'Simulated',
     opened: 'Unverified',
     manual: 'Confirm post',
@@ -64,6 +67,8 @@ export default function Calendar({ state, button, select, accountId, open, reloa
   const [filters, filter] = useState({})
   const [modal, show] = useState(null)
   const [entry, edit] = useState(null)
+  const [launch, manage] = useState(null)
+  const linked = (d) => state.launches?.find((l) => l.root === d.id || l.child === d.id)
   const [lastChange, remember] = useState(null)
   const [undoing, setUndoing] = useState(false)
   useEffect(() => {
@@ -219,6 +224,7 @@ export default function Calendar({ state, button, select, accountId, open, reloa
     const openedAt = Date.now()
     if (swap) {
       if (swap.id === item.id) return
+      if (linked(swap)) return notify('Manage a coordinated launch as a group.')
       if (!canSwap(item, swap, openedAt))
         return notify('Choose two upcoming planned or scheduled posts with different times.')
     }
@@ -261,7 +267,8 @@ export default function Calendar({ state, button, select, accountId, open, reloa
           {time}
         </button>
       )
-    const move = ['scheduled', 'draft'].includes(d.status)
+    const link = linked(d)
+    const move = !link && ['scheduled', 'draft'].includes(d.status)
     const targets = d.targets.map((t) => acct(state, t.accountId))
     const selected = targets.find((a) => focused.includes(a)) || targets[0]
     return (
@@ -288,7 +295,13 @@ export default function Calendar({ state, button, select, accountId, open, reloa
           title={targets.map((a) => a.handle).join(', ') + ' · ' + label(d)}
         >
           <strong>{time}</strong>
-          <span className="clip">{status(d, state.live)}</span>
+          <span className="clip">
+            {link
+              ? link.root === d.id
+                ? 'Launch · ' + status(d, state.live)
+                : (link.kind === 'post' ? 'Post' : 'Quote') + ' · +' + link.delay + ' min'
+              : status(d, state.live)}
+          </span>
           <b>{label(d)}</b>
           {!view.compact && (
             <span className="clip">
@@ -303,6 +316,7 @@ export default function Calendar({ state, button, select, accountId, open, reloa
             <small className="clip">{d.tags.map((t) => '#' + t).join(' ')}</small>
           )}
         </button>
+        {link && icon(Link2, 'Manage launch for ' + label(d), () => manage({ root: link.root }))}
         {move && icon(Clock3, 'Change time for ' + label(d), () => plan(dt, d))}
       </div>
     )
@@ -328,6 +342,10 @@ export default function Calendar({ state, button, select, accountId, open, reloa
         <button className="zone muted" onClick={() => show('Display')}>
           <Globe size={15} />
           {zone}
+        </button>
+        <button className="btn secondary launchButton" onClick={() => manage({ root: null })}>
+          <Link2 size={15} />
+          Launch
         </button>
         <button className="btn secondary" onClick={() => open('slots', single?.id)}>
           <Clock3 size={15} />
@@ -462,6 +480,20 @@ export default function Calendar({ state, button, select, accountId, open, reloa
           <span key={lastChange.until} className="undoDuration" />
         </div>
       )}
+      {launch && (
+        <LaunchDialog
+          state={state}
+          zone={zone}
+          root={launch.root}
+          close={() => manage(null)}
+          complete={(message) => {
+            manage(null)
+            remember(null)
+            notify(message)
+            reload().catch(() => notify('Saved. Refresh to see the latest calendar.'))
+          }}
+        />
+      )}
       {entry && <PlanDialog {...{ entry, state, zone, close, notify, reload, select, remember }} />}
       {modal && (
         <Modal title={modal} close={close}>
@@ -474,6 +506,7 @@ export default function Calendar({ state, button, select, accountId, open, reloa
                   {[
                     'draft',
                     'scheduled',
+                    'waiting',
                     'posted',
                     'failed',
                     'manual',

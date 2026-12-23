@@ -31,18 +31,27 @@ function readBackup(db) {
   )
   requireValid(!db.prepare('PRAGMA foreign_key_check').get(), 'Backup failed reference checks.')
   requireValid(
-    !db.prepare("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending') LIMIT 1").get(),
+    !db.prepare("SELECT 1 FROM drafts WHERE status IN ('scheduled','sending','waiting') LIMIT 1").get(),
     'Resolve active schedules and in-flight deliveries before taking a fresh backup.',
   )
   const mode = db.prepare("SELECT value FROM config WHERE name='mode'").get().value
   const manifest = { version: 1, mode, media: [] }
   for (const [table, columns] of Object.entries(tables)) {
+    if (
+      ['draftVersions', 'draftComments'].includes(table) &&
+      !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
+    ) {
+      manifest[table] = []
+      continue
+    }
     const filter =
       table === 'config' ? ' WHERE name IN (' + configNames.map(() => '?').join(',') + ')' : ''
     manifest[table] = db
       .prepare('SELECT ' + columns + ' FROM ' + table + filter)
       .all(...(filter ? configNames : []))
   }
+  for (const row of manifest.draftVersions) row.data = Buffer.from(row.data).toString('base64')
+  for (const row of manifest.draftComments) row.body = Buffer.from(row.body).toString('base64')
   for (const row of manifest.accounts)
     if (row.secret) row.secret = Buffer.from(row.secret).toString('base64')
   for (const row of manifest.accountPhotos) row.bytes = Buffer.from(row.bytes).toString('base64')

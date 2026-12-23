@@ -1,0 +1,98 @@
+.formatBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+.formatBar .btn,
+.formatForm .btn:not(.primary) {
+  padding: 6px 9px;
+  font-size: 13px;
+  color: var(--soft);
+  border: 1px solid var(--line);
+}
+.formatBar .btn.blue,
+.formatBar .btn:hover,
+.formatForm .btn:hover:not(.primary) {
+  color: var(--blue);
+}
+.formatBar .articleTitle {
+  width: 100%;
+  font-size: 19px;
+  font-weight: 650;
+}
+.formatBar small,
+.formatForm small {
+  display: block;
+  line-height: 1.5;
+  color: var(--soft);
+}
+.formatForm small,
+.formatForm .btn {
+  margin-top: 10px;
+}
+.formatChoice {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+}
+.formatChoice label {
+  flex: 1;
+  min-width: 0;
+}
+.formatChoice button {
+  margin-bottom: 4px;
+}
+.ballotCard,
+.finisherCard,
+.articleView {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.ballotCard {
+  display: grid;
+  gap: 6px;
+}
+.ballotCard > div {
+  border: 1px solid var(--blue);
+  color: var(--blue);
+  text-align: center;
+  border-radius: 18px;
+  padding: 6px 8px;
+  font-weight: 550;
+}
+.finisherCard {
+  border-left: 2px solid var(--line);
+  padding: 6px 12px;
+}
+.finisherCard .copy {
+  white-space: pre-wrap;
+  margin: 7px 0;
+}
+.articleView {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.articleView > strong {
+  font-size: 1.4em;
+}
+.articleView > div {
+  min-height: 1em;
+}
+.articleView .header-one,
+.articleView .header-two {
+  font-weight: 650;
+  margin-top: 0.5em;
+}
+.articleView .header-one {
+  font-size: 1.2em;
+}
+.articleView .blockquote {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+  color: var(--soft);
+}
+.articleView a {
+  display: block;
+}

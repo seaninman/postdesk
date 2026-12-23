@@ -59,6 +59,11 @@ export function submitPost(store, data, agent, key) {
       target.posts.length === 1 &&
       !target.replyTo &&
       !target.quoteId &&
+      !target.article &&
+      !target.poll &&
+      !target.replySettings &&
+      target.finisher === undefined &&
+      target.posts[0].mediaIds.length <= 4 &&
       !data.planAt,
     'Auto-publish accepts one original X post for immediate delivery. Submit other content as a draft.',
   )

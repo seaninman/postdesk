@@ -1,3 +1,4 @@
+import { Finisher, FormatPreview } from './FormatPreview'
 import React, { useRef, useEffect } from 'react'
 import {
   X,
@@ -161,9 +162,19 @@ function AttachedVideo({ id }) {
 
 export function PostMedia({ post, state, remove }) {
   return post.mediaIds.length ? (
-    <div className={'gallery grid' + post.mediaIds.length}>
+    <div className={'gallery grid' + post.mediaIds.length + (post.mediaIds.length > 4 ? ' many' : '')}>
       {post.mediaIds.map((id, i) => {
         const m = state.media.find((m) => m.id === id)
+        if (m?.mime === 'application/pdf')
+          return (
+            <div key={id}>
+              <a className="documentCard" href={'/api/media/' + id} download="postdesk.pdf">
+                <strong>{m.alt}</strong>
+                <small>PDF carousel · Download to review</small>
+              </a>
+              {remove && icon(X, 'Remove PDF', () => remove(id))}
+            </div>
+          )
         const video = m?.mime === 'video/mp4'
         return (
           <div key={id}>
@@ -353,6 +364,30 @@ export function Reference({ t, draftId, state, edit, check }) {
         {...{ t, draftId, state, edit, check }}
       />
     )
+  if (t.repostUrn || t.mentions?.length)
+    return (
+      <div className="linkedReferences">
+        {t.repostUrn && (
+          <a
+            href={'https://www.linkedin.com/feed/update/' + t.repostUrn + '/'}
+            rel="noreferrer"
+            target="_blank"
+          >
+            Repost · {t.repostUrn} <ArrowUpRight size={13} />
+          </a>
+        )}
+        {t.mentions?.map((m) => (
+          <a
+            key={m.name}
+            href={'https://www.linkedin.com/company/' + m.organizationId + '/'}
+            rel="noreferrer"
+            target="_blank"
+          >
+            @{m.name} · {m.organizationId} <ArrowUpRight size={13} />
+          </a>
+        ))}
+      </div>
+    )
   if (!t.quoteId) return null
   return (
     <a
@@ -404,11 +439,16 @@ export function Preview({ state, t, mobile, draftId }) {
           </div>
           <div className="postcopy">
             {i === 0 && !t.replyTo && <Reference t={t} />}
-            <div className="copy">
-              {p.text ||
-                (!p.mediaIds.length && <span className="muted">Your post will appear here.</span>)}
-            </div>
+            {!t.article && (
+              <div className="copy">
+                {p.text ||
+                  (!p.mediaIds.length && !t.poll && !t.repostUrn && (
+                    <span className="muted">Your post will appear here.</span>
+                  ))}
+              </div>
+            )}
             <PostMedia post={p} state={state} />
+            {i === 0 && <FormatPreview t={t} showBody />}
             {t.paidPartnership && <small>Paid partnership</small>}
             {t.madeWithAi && <small>Made with AI</small>}
             <div className="socialicons">
@@ -422,6 +462,7 @@ export function Preview({ state, t, mobile, draftId }) {
           </div>
         </div>
       ))}
+      <Finisher t={t} />
     </div>
   )
 }

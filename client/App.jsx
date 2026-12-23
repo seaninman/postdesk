@@ -93,9 +93,11 @@ function App() {
       if (connection === 'insights') {
         notify(
           analyticsReturn === 'failed'
-            ? 'Analytics authorization failed. Check your app and permissions.'
+            ? 'Analytics authorization failed. Check LinkedIn approval, both member analytics scopes and the redirect URL.'
             : 'LinkedIn analytics authorized',
         )
+      } else if (connection === 'linkedin-page') {
+        dialog({ kind: 'linkedinPage', value: { failed: true } })
       } else if (['linkedin-setup', 'linkedin-mismatch'].includes(connection)) {
         dialog({ kind: 'connect', value: { platform: 'linkedin', issue: connection } })
       } else

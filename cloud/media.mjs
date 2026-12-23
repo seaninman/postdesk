@@ -46,6 +46,10 @@ async function save(env, bytes, size, mime, alt) {
   return { key, size, mime, alt }
 }
 
+export function uploadDocument(env, { bytes, mime, alt }) {
+  return save(env, bytes, bytes.length, mime, alt)
+}
+
 export async function uploadImage(env, { base64, mime, alt = '' }) {
   check(
     typeof base64 === 'string' &&

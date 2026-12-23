@@ -1,9 +1,13 @@
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
 import { replyPreview } from './reply-preview.mjs'
 import { permissions, stopPublishing } from './auto-publish.mjs'
+import { formatFields, validateFormats, publicationPosts } from './post-formats.mjs'
+import { validateLinkedIn } from './linkedin-posts.mjs'
+import { saveVersion, eraseReview, reviewTables } from './review.mjs'
 import { z } from 'zod'
 import twitter from 'twitter-text'
 import { DateTime } from 'luxon'
+import { launch, releaseLaunch } from './launches.mjs'
 import { readSlots, writeSlots, postingTimes, reservations } from './calendar.mjs'
 
 export const digest = (value) => createHash('sha256').update(value).digest('hex')
@@ -17,8 +21,22 @@ const now = () => new Date().toISOString()
 const id = z.number().int().positive()
 const target = z.strictObject({
   accountId: id,
+  ...formatFields,
+  repostUrn: z
+    .string()
+    .regex(/^urn:li:(share|ugcPost):[1-9]\d{0,21}$/)
+    .optional(),
+  mentions: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(200),
+        organizationId: z.string().regex(/^[1-9]\d{0,21}$/),
+      }),
+    )
+    .max(20)
+    .optional(),
   posts: z
-    .array(z.strictObject({ text: z.string().max(10000), mediaIds: z.array(id).max(4).default([]) }))
+    .array(z.strictObject({ text: z.string().max(100000), mediaIds: z.array(id).max(20).default([]) }))
     .min(1)
     .max(25),
   replyPreview: replyPreview.optional(),
@@ -88,7 +106,10 @@ export class WorkspaceStore {
    CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,draft INTEGER,version INTEGER,action TEXT,actor TEXT,at TEXT);
    CREATE TABLE IF NOT EXISTS retiredKeys(hash TEXT PRIMARY KEY);
    CREATE INDEX IF NOT EXISTS trashAge ON drafts(updatedAt) WHERE status='trashed';
+   CREATE TABLE IF NOT EXISTS launchLinks(root INTEGER NOT NULL, child INTEGER PRIMARY KEY, delay INTEGER NOT NULL, kind TEXT NOT NULL);
+   CREATE INDEX IF NOT EXISTS launchRoot ON launchLinks(root);
    CREATE INDEX IF NOT EXISTS due ON drafts(status,scheduledAt);`)
+    this.db.exec(reviewTables)
     const fingerprint = digest(Buffer.concat([key, Buffer.from(live ? 'live' : 'demo')]))
     if (fresh) {
       this.tx(() => {
@@ -111,11 +132,13 @@ export class WorkspaceStore {
   }
   accounts(removed = false) {
     return this.all(
-      `SELECT a.id,a.platform,a.name,a.handle,a.slots,a.method,p.revision
+      `SELECT a.id,a.platform,a.name,a.handle,a.slots,a.method,p.revision,a.remote
       FROM accounts a LEFT JOIN accountPhotos p ON p.account=a.id
       LEFT JOIN removedBrowsers b ON b.account=a.id
       WHERE b.account IS ${removed ? 'NOT NULL' : 'NULL'} ORDER BY a.id`,
-    ).map(({ revision, ...a }) => ({
+    ).map(({ revision, remote, ...a }) => ({
+      ...(a.platform === 'linkedin' &&
+        /^organization:[1-9]\d{0,21}$/.test(remote) && { page: true, organizationId: remote.slice(13) }),
       ...a,
       ...(revision && { photo: '/api/photos/' + a.id + '?v=' + revision }),
       method: this.live ? a.method : 'demo',
@@ -319,8 +342,18 @@ export class WorkspaceStore {
   }
   checkVideoGrant(agent) {
     check(
-      !agent || this.accounts().some((a) => a.platform === 'x' && agent.accountIds.includes(a.id)),
-      'Video uploads require access to an X account',
+      !agent ||
+        this.accounts().some(
+          (a) => ['x', 'linkedin'].includes(a.platform) && agent.accountIds.includes(a.id),
+        ),
+      'Video uploads require access to an X or LinkedIn account',
+      403,
+    )
+  }
+  checkDocumentGrant(agent) {
+    check(
+      !agent || this.accounts().some((a) => a.platform === 'linkedin' && agent.accountIds.includes(a.id)),
+      'PDF uploads require access to a LinkedIn account',
       403,
     )
   }
@@ -395,6 +428,7 @@ export class WorkspaceStore {
     return (
       row && {
         eligible: Boolean(row.eligible),
+        expires: row.expires,
         preview: unseal(this.key, row.preview, 'check:' + account + ':' + id),
       }
     )
@@ -424,6 +458,16 @@ export class WorkspaceStore {
       }
       check(!seen.has(a.platform), 'Choose one account per network')
       seen.add(a.platform)
+      validateFormats(t, a, delivery)
+      validateLinkedIn(t, a, delivery)
+      check(
+        a.platform === 'linkedin' || !(t.repostUrn || t.mentions),
+        'Company mentions and reposts require LinkedIn.',
+      )
+      check(
+        !t.repostUrn || (!t.poll && !t.posts[0].mediaIds.length),
+        'A LinkedIn repost cannot include a poll or attachment.',
+      )
       check(!(t.replyTo && t.quoteId), 'Choose a reply or a quote')
       check(
         !t.replyPreview || t.replyPreview.id === t.replyTo,
@@ -446,16 +490,27 @@ export class WorkspaceStore {
         for (const mid of p.mediaIds) {
           const m = this.get('SELECT agent,mime FROM media WHERE id=?', mid)
           check(m && (!agent || m.agent === agent.id), 'Attachment unavailable', 403)
-          if (m.mime === 'video/mp4') {
-            check(a.platform === 'x', 'Videos are supported on X only')
-            check(p.mediaIds.length === 1, 'Use one video or up to four images per X post')
-          }
+          if (m.mime === 'video/mp4')
+            check(
+              !t.article && p.mediaIds.length === 1,
+              'Use one video without other attachments. Article covers must be images.',
+            )
+          if (m.mime === 'application/pdf')
+            check(
+              a.platform === 'linkedin' && p.mediaIds.length === 1,
+              'Use one PDF on LinkedIn with no other attachments.',
+            )
+          if (t.article)
+            check(['image/png', 'image/jpeg'].includes(m.mime), 'Use a JPEG or PNG article cover.')
         }
         if (delivery) {
-          check(p.text.trim() || p.mediaIds.length, 'Remove empty posts first')
+          check(
+            p.text.trim() || p.mediaIds.length || t.repostUrn || t.poll?.question,
+            'Remove empty posts first',
+          )
           if (a.platform === 'x')
             check(
-              !p.text || twitter.parseTweet(p.text).valid,
+              t.article || !p.text || twitter.parseTweet(p.text).valid,
               'Check the X post length or invalid characters',
             )
           else check(p.text.length <= 3000, 'LinkedIn post exceeds 3,000 characters')
@@ -520,20 +575,24 @@ export class WorkspaceStore {
     return d
   }
   update(id, data, version, agent) {
-    this.current(id, version, ['draft'], agent)
-    const d = this.validate(data, agent)
-    check(
-      this.run(
-        "UPDATE drafts SET data=?,updatedAt=?,version=version+1 WHERE id=? AND version=? AND status='draft'",
-        JSON.stringify(d),
-        now(),
-        id,
-        version,
-      ).changes,
-      'Draft changed',
-      409,
-    )
-    return this.event(this.draft(id), 'edited', agent?.name)
+    const apply = () => {
+      const previous = this.current(id, version, ['draft'], agent)
+      const d = this.validate(data, agent)
+      saveVersion(this, previous, d)
+      check(
+        this.run(
+          "UPDATE drafts SET data=?,updatedAt=?,version=version+1 WHERE id=? AND version=? AND status='draft'",
+          JSON.stringify(d),
+          now(),
+          id,
+          version,
+        ).changes,
+        'Draft changed',
+        409,
+      )
+      return this.event(this.draft(id), 'edited', agent?.name)
+    }
+    return this.db.isTransaction ? apply() : this.tx(apply)
   }
   handoff(id, version) {
     return this.tx(() => {
@@ -554,6 +613,10 @@ export class WorkspaceStore {
   // versions. It cannot approve a different revision or cross an owner session.
   calendar(body, session, paused) {
     return this.tx(() => {
+      if (['launch', 'cancelLaunch', 'moveLaunch'].includes(body.action))
+        return launch(this, body, paused, (id, version, action, at) =>
+          this.#transition(id, version, action, at, undefined, true),
+        )
       const context = 'calendar:undo:' + session
       const future = (time) => typeof time === 'string' && Date.parse(time) > Date.now()
       const get = (id, version) => {
@@ -629,7 +692,19 @@ export class WorkspaceStore {
     // Automatic approval already runs inside the creation and quota transaction.
     return autoAgent ? apply() : this.tx(apply)
   }
-  #transition(id, version, action, at, autoAgent) {
+  validateSchedule(d, at) {
+    check(
+      !this.live ||
+        this.replies ||
+        at === 'now' ||
+        d.targets.every(
+          (t) => !t.replyTo || this.replyCheck(t.accountId, t.replyTo)?.expires > Date.parse(at) + 300000,
+        ),
+      'Schedule at least five minutes before the reply check expires or check again after expiry.',
+    )
+    this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
+  }
+  #transition(id, version, action, at, autoAgent, managingLaunch = false) {
     const from = {
       approve: ['draft', 'failed'],
       cancel: ['scheduled'],
@@ -644,6 +719,12 @@ export class WorkspaceStore {
     }
     check(Object.hasOwn(from, action), 'Unknown action')
     const d = this.current(id, version, from[action])
+    if (!managingLaunch && ['scheduled', 'failed'].includes(d.status))
+      check(
+        !this.get('SELECT 1 FROM launchLinks WHERE root=?', id),
+        'Manage this launch in Plan before changing the original.',
+        409,
+      )
     if (d.status === 'trashed')
       check(Date.parse(d.purgeAt) > Date.now(), 'The 30-day restore window has ended.', 409)
     if (action === 'trash' || d.status === 'trashed')
@@ -681,6 +762,7 @@ export class WorkspaceStore {
         'Paste the X post URL for ' + account.handle + '.',
       )
       const postId = permalink[2]
+      check(postId !== d.targets[0].quoteId, 'Paste the link to your new quote, not the original post.')
       check(postId !== d.targets[0].replyTo, 'Paste the link to your new reply, not the original post.')
       check(
         !this.get(
@@ -718,11 +800,7 @@ export class WorkspaceStore {
         )
         check(at !== 'now', 'Choose a future time')
       }
-      check(
-        !this.live || this.replies || at === 'now' || !d.targets.some((t) => t.replyTo),
-        'Checked replies require immediate approval.',
-      )
-      this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
+      this.validateSchedule(d, at)
       check(
         at === 'now' ||
           (typeof at === 'string' &&
@@ -783,11 +861,17 @@ export class WorkspaceStore {
       const { agent, idem } = this.get('SELECT agent,idem FROM drafts WHERE id=?', id)
       if (agent && idem) this.run('INSERT INTO retiredKeys(hash) VALUES(?)', retryHash(agent, idem))
       this.retireId('drafts', id)
+      const historic = eraseReview(this, id)
       this.run('DELETE FROM events WHERE draft=?', id)
       this.run('DELETE FROM drafts WHERE id=?', id)
       // Duplicating a draft shares the original media IDs, even across networks.
       const media = new Set(d.targets.flatMap((t) => t.posts.flatMap((p) => p.mediaIds)))
+      for (const mid of historic) media.add(mid)
       if (media.size) {
+        for (const row of this.all(
+          'SELECT DISTINCT m.value AS id FROM draftVersions v, json_each(v.media) m',
+        ))
+          media.delete(row.id)
         for (const row of this.all(`SELECT DISTINCT m.value AS id FROM drafts d,
           json_each(d.data,'$.targets') t, json_each(t.value,'$.posts') p, json_each(p.value,'$.mediaIds') m`))
           media.delete(row.id)
@@ -833,7 +917,11 @@ export function worker(store, providers, isPaused = () => false) {
         const platform = a.platform,
           identity = { id: a.remote, name: a.name, handle: a.handle }
         let replyTo = t.replyTo
-        for (const [index, post] of t.posts.entries()) {
+        for (let index = 0; index < t.posts.length + Number(t.finisher !== undefined); index++) {
+          const post = publicationPosts(
+            t,
+            receipts.find((r) => r.accountId === a.id && r.index === 0)?.id,
+          )[index]
           const existing = receipts.find((r) => r.accountId === a.id && r.index === index)
           if (existing) {
             replyTo = existing.id
@@ -843,7 +931,11 @@ export function worker(store, providers, isPaused = () => false) {
             post.mediaIds.length === 1 &&
             store.get('SELECT mime FROM media WHERE id=?', post.mediaIds[0]).mime === 'video/mp4'
           const tokens = await store.tokensFor(a, providers, video ? 600000 : 120000)
-          const images = store.live ? await Promise.all(post.mediaIds.map((id) => store.image(id))) : []
+          const images = !store.live
+            ? []
+            : post.mediaIds.length > 4
+              ? post.mediaIds.map((id) => ({ load: () => store.image(id) }))
+              : await Promise.all(post.mediaIds.map((id) => store.image(id)))
           awaitingPost = true
           const result = store.live
             ? await providers.publish({
@@ -852,6 +944,11 @@ export function worker(store, providers, isPaused = () => false) {
                 tokens,
                 images,
                 text: post.text,
+                ...(index === 0 && t.poll && { poll: t.poll }),
+                ...(t.article && { article: t.article }),
+                ...(index === 0 && t.replySettings && { replySettings: t.replySettings }),
+                ...(t.repostUrn && { repostUrn: t.repostUrn }),
+                ...(t.mentions && { mentions: t.mentions }),
                 replyTo,
                 quoteId: index === 0 ? t.quoteId : undefined,
                 madeWithAi: t.madeWithAi,
@@ -865,13 +962,22 @@ export function worker(store, providers, isPaused = () => false) {
           replyTo = result.id
         }
       }
-      store.run(
-        "UPDATE drafts SET status='posted',version=version+1,postedAt=?,updatedAt=? WHERE id=?",
-        now(),
-        now(),
-        d.id,
-      )
-      store.event(store.draft(d.id), store.live ? 'posted' : 'simulated', 'Worker')
+      const posted = () => {
+        store.run(
+          "UPDATE drafts SET status='posted',version=version+1,postedAt=?,updatedAt=? WHERE id=?",
+          now(),
+          now(),
+          d.id,
+        )
+        return store.event(store.draft(d.id), store.live ? 'posted' : 'simulated', 'Worker')
+      }
+      try {
+        store.tx(() => releaseLaunch(store, posted()))
+      } catch {
+        // Keep the receipt final even when a follow-up cannot be prepared.
+        // All children remain locked for the owner to release from Plan.
+        store.event(posted(), 'launch held for review', 'Worker')
+      }
     } catch (err) {
       const uncertain = err.uncertain === true || (awaitingPost && err.uncertain !== false)
       const message =

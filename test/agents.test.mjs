@@ -158,6 +158,12 @@ test('planning is inert, times are normalized to UTC and queue filters are inclu
     scheduledAt: data.scheduled_date,
   })
   assert.equal((await request('GET', '/1/queue')).days[0].items[0].draft.status, 'scheduled')
+  items[0].status = 'waiting'
+  assert.equal((await request('GET', '/1/queue')).days[0].items[0].draft.status, 'waiting')
+  assert.equal((await request('GET', '/1/drafts?status=waiting')).count, 1)
+  await assert.rejects(request('PATCH', '/1/drafts/1', { version: 1, draft_title: 'Edit' }), {
+    status: 409,
+  })
 })
 
 test('all scheduling, approval, delete, and unsafe editing actions fail closed', async () => {
@@ -287,7 +293,7 @@ test('SDK client calls scoped MCP tools through REST and never receives raw HTTP
     await server.close()
   })
   const tools = (await client.listTools()).tools
-  assert.equal(tools.length, 8)
+  assert.equal(tools.length, 11)
   assert.ok(tools.find((t) => t.name === 'publish_x_post').annotations.openWorldHint)
   assert.equal(
     tools.some((t) => /approve|schedule|delete/.test(t.name)),

@@ -83,7 +83,21 @@ export function analyticsMeter(store, providers, record = () => {}) {
     CREATE INDEX IF NOT EXISTS xPostDay ON xPostStats(day);
     CREATE INDEX IF NOT EXISTS xPostAccountDay ON xPostStats(account,day,id);`)
   const now = () => DateTime.now().setZone(store.zone)
-  const tomorrow = () => now().plus({ days: 1 }).startOf('day').set({ hour: 6 }).toMillis()
+  // Anchor to wall clock hours. Skip nonexistent spring hours and never
+  // reserve a second sample during the repeated hour in the fall.
+  function nextRead(interval, tomorrow = false) {
+    const current = now()
+    const midnight = current.startOf('day')
+    for (let offset = tomorrow || interval === 24 ? 1 : 0; offset <= 1; offset++) {
+      const day = midnight.plus({ days: offset })
+      for (let hour = 6 % interval; hour < 24; hour += interval) {
+        if (!offset && hour <= current.hour) continue
+        const at = day.set({ hour })
+        if (at.hour === hour && at > current) return at.toMillis()
+      }
+    }
+    return null
+  }
   const inFlight = new Set()
   const profiles = "FROM accounts WHERE platform='x' AND method='api'"
   store.run(
@@ -114,7 +128,7 @@ export function analyticsMeter(store, providers, record = () => {}) {
           followers: null,
         },
     )
-    return { ...state, cost: costFor(state.limit) }
+    return { intervalHours: 24, ...state, cost: costFor(state.limit) }
   }
   function save(state) {
     store.run(
@@ -125,7 +139,8 @@ export function analyticsMeter(store, providers, record = () => {}) {
   function settings(body) {
     const state = summary()
     check(body.revision === state.revision, 'Analytics changed. Review the latest settings.', 409)
-    const { dailyLimit, accountIds, limit = state.limit } = body
+    const { dailyLimit, accountIds, limit = state.limit, intervalHours = state.intervalHours } = body
+    check([1, 2, 3, 6, 12, 24].includes(intervalHours), 'Select a valid refresh frequency.')
     check(count(limit) >= 5 && limit <= 100, 'Choose between 5 and 100 posts per refresh.')
     check(count(dailyLimit) != null && dailyLimit <= 100000000, 'Enter a daily analytics budget in USD.')
     check(
@@ -135,14 +150,18 @@ export function analyticsMeter(store, providers, record = () => {}) {
       'Select connected X API accounts.',
     )
     check(
-      dailyLimit >= costFor(limit) * accountIds.length,
-      'Increase the daily budget or refresh fewer accounts.',
+      dailyLimit >= costFor(limit) * accountIds.length * (24 / intervalHours),
+      'Increase the daily budget, refresh less often or select fewer accounts.',
     )
     for (const account of state.accounts) {
       account.daily = accountIds.includes(account.accountId)
-      account.nextAt = account.daily ? (account.nextAt ?? tomorrow()) : null
+      account.nextAt = !account.daily
+        ? null
+        : account.nextAt && intervalHours === state.intervalHours
+          ? account.nextAt
+          : nextRead(intervalHours)
     }
-    save({ ...state, dailyLimit, limit, settingsRevision: state.revision + 1 })
+    save({ ...state, dailyLimit, limit, intervalHours, settingsRevision: state.revision + 1 })
   }
   // Expiry runs even if the owner turns off all scheduled X requests.
   function expiry() {
@@ -204,7 +223,7 @@ export function analyticsMeter(store, providers, record = () => {}) {
     }
     if (state.day !== now().toISODate() || state.reserved + state.cost > state.dailyLimit) {
       check(!body, 'Daily analytics budget reached. Review the limit or wait until tomorrow.', 409)
-      account.nextAt = tomorrow()
+      account.nextAt = nextRead(state.intervalHours, true)
       account.error = 'Skipped because the daily analytics budget was reached.'
       save(state)
       return null
@@ -212,7 +231,7 @@ export function analyticsMeter(store, providers, record = () => {}) {
     const at = Date.now()
     if (inFlight.has(id) || account.lastAttempt > at - 60000) {
       check(!body, 'Wait a minute between refreshes for this account.', 429)
-      account.nextAt = tomorrow()
+      account.nextAt = nextRead(state.intervalHours)
       save(state)
       return null
     }
@@ -311,7 +330,7 @@ export function analyticsMeter(store, providers, record = () => {}) {
           lastAt: Date.now(),
           error: null,
           daily,
-          nextAt: daily ? tomorrow() : null,
+          nextAt: daily ? nextRead(state.intervalHours) : null,
         })
         state.used += used
         save(state)

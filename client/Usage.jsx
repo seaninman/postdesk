@@ -22,6 +22,8 @@ const labels = {
   read: 'Post reads',
   user: 'Profile reads',
   upload: 'Media uploads',
+  articleDraft: 'Article drafts',
+  article: 'Published articles',
   metadata: 'Media descriptions',
 }
 const colors = ['#3868f4', '#9383ee', '#19ae9f', '#e19a35', '#dd6684', '#6586aa', '#9a7356', '#738853']
@@ -525,7 +527,11 @@ export function Usage({ state, button, warn, open }) {
                       {percent}%
                     </span>
                     <span>{g.units}</span>
-                    <span>{g.key === 'upload' ? 'Unpriced' : money(g.total)}</span>
+                    <span>
+                      {['upload', 'article', 'articleDraft'].includes(g.key)
+                        ? 'Unpriced'
+                        : money(g.total)}
+                    </span>
                   </div>
                 )
               })}
@@ -536,8 +542,8 @@ export function Usage({ state, button, warn, open }) {
             <Info size={16} />
             <div>
               Tracking started {fmt(usage.started, zone, 'MMM d, yyyy')} · {zone}. Each unit is a post,
-              resource read, upload or media description. Estimates exclude upload fees, external activity
-              and credit changes between syncs.{' '}
+              article request, read, upload or media description. Estimates exclude article and upload
+              fees, external activity and credit changes between syncs.{' '}
               {b && money(usage.spent) + ' tracked since balance entry. '} Verify with the {consoleLink}.
             </div>
           </div>

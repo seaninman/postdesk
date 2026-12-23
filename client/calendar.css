@@ -39,7 +39,7 @@
   gap: 5px;
 }
 .planAccounts button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--accent) 9%, white);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
   color: var(--accent);
 }
 .planAccounts i {
@@ -72,7 +72,7 @@
 .planWeekdays {
   position: sticky;
   z-index: 3;
-  background: #fff;
+  background: var(--surface);
   top: 0;
   border-bottom: 1px solid var(--line);
 }
@@ -104,7 +104,7 @@
 }
 .planDate.current b {
   color: white;
-  background: var(--blue);
+  background: #305ff4;
 }
 .planDate .icon {
   margin-left: auto;
@@ -152,11 +152,11 @@
 }
 .planCard,
 .timeSlot {
-  background: color-mix(in srgb, var(--accent) 7%, white);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
   border-radius: 8px;
   margin: 2px 0;
   position: relative;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, white);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--surface));
 }
 .planCard {
   border-left: 3px solid var(--accent);
@@ -166,7 +166,7 @@
 }
 .planCard.failed,
 .planCard.uncertain {
-  background: #fff2ef;
+  background: light-dark(#fff2ef, #41242d);
 }
 .planCard > .icon {
   position: absolute;
@@ -211,15 +211,15 @@
 }
 .timeSlot {
   width: 100%;
-  background: white;
+  background: var(--surface);
   color: var(--soft);
-  border: 1px dashed #c5cfdf;
+  border: 1px dashed light-dark(#c5cfdf, #374356);
   font-size: 11.5px;
   padding: 7px 1px;
   gap: 4px;
 }
 .timeSlot.best {
-  color: #803aba;
+  color: light-dark(#803aba, #c6afff);
   border-color: #c495ea;
 }
 .timeSlot:hover {
@@ -317,8 +317,8 @@
   margin: 2px;
 }
 .slotRow .grow button:hover {
-  background: #ffefef;
-  color: #bb3444;
+  background: light-dark(#ffefef, #41242d);
+  color: light-dark(#bb3444, #ff8990);
 }
 @container (max-width: 789px) {
   .planNav {
@@ -407,4 +407,42 @@
 .app:has(.planUndo) > .toast {
   bottom: 116px;
   pointer-events: none;
+}
+.launchEditor .planText,
+.launchEditor b {
+  overflow-wrap: anywhere;
+}
+.launchEditor .planSummary {
+  margin-bottom: 14px;
+}
+.launchItem {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  margin-top: 16px;
+}
+.launchFields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr);
+  gap: 12px;
+}
+.launchEditor label,
+.launchEditor select,
+.launchEditor input {
+  min-width: 0;
+  max-width: 100%;
+}
+@container (max-width: 440px) {
+  .planner .toolbar h2,
+  .planner .toolbar > .btn svg {
+    display: none;
+  }
+  .planner .toolbar > .btn {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 440px) {
+  .launchFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
 }

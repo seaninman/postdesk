@@ -1,4 +1,6 @@
+import { pdf } from './document-fixture.mjs'
 import { Store } from '../server/store.mjs'
+import { review } from '../server/review.mjs'
 import { migrate } from '../scripts/cloud-migrate.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,13 +30,28 @@ test('workerd checks owner, scoped drafts, encrypted settings and persistence ac
     token,
   )
   assert.equal(draft.status, 'draft')
+  const reviewPath = '/api/review?id=' + draft.id
+  const thread = '/v2/social-sets/1/drafts/' + draft.id + '/comments'
+  await request(reviewPath, { version: 1, text: 'Owner feedback' })
+  await request(reviewPath, null, 403, token)
+  const feedback = await request(thread, null, 200, token)
+  await request(thread, { version: 1, text: 'Received', parent_id: feedback.comments[0].id }, 200, token)
+  const edited = await request('/api/save', {
+    id: draft.id,
+    version: 1,
+    data: { targets: [{ accountId: id, posts: [{ text: 'Edited copy' }] }] },
+  })
   await request('/api/state', null, 403, token)
   await start()
+  const saved = await request(reviewPath)
+  assert.equal(saved.comments.length, 2)
+  assert.equal(saved.revisions[0].version, 1)
+  const restored = await request(reviewPath, { version: edited.version, restore: 1 })
   const state = await request('/api/state')
   assert.equal(state.drafts[0].targets[0].posts[0].text, 'Cloud draft')
   assert.equal(state.mediaEnabled, false)
   await request('/api/x-app', { clientId: random(), clientSecret: random() })
-  const gone = await request('/api/change', { id: draft.id, version: draft.version, action: 'trash' })
+  const gone = await request('/api/change', { id: draft.id, version: restored.version, action: 'trash' })
   assert.equal(gone.status, 'trashed')
   await request('/api/change', { id: draft.id, version: gone.version, action: 'purge' })
   await start()
@@ -129,7 +146,15 @@ test('offline migration commits metadata and private R2 bytes, then disables imp
   )
   const image = randomBytes(2_300_000)
   const { id } = store.insertImage(image, 'image/png', 'Test')
-  store.create({ targets: [{ accountId, posts: [{ text: 'Private draft', mediaIds: [id] }] }] })
+  const prior = store.create({
+    targets: [{ accountId, posts: [{ text: 'First copy', mediaIds: [id] }] }],
+  })
+  review(store, prior.id, 'POST', { version: 1, text: 'Test comment' })
+  store.update(
+    prior.id,
+    { targets: [{ accountId, posts: [{ text: 'Private draft', mediaIds: [id] }] }] },
+    1,
+  )
   store.db.close()
   const token = random()
   await start({ MIGRATION_TOKEN: token, POSTDESK_PAUSED: 'true' })
@@ -143,6 +168,11 @@ test('offline migration commits metadata and private R2 bytes, then disables imp
   const state = await request('/api/state')
   assert.equal(state.paused, true)
   assert.equal(state.accounts[0].handle, '@author')
+  assert.equal((await request('/api/review?id=' + prior.id)).comments[0].text, 'Test comment')
+  assert.equal(
+    (await request('/api/review?id=' + prior.id + '&revision=1')).targets[0].posts[0].text,
+    'First copy',
+  )
   assert.equal(state.drafts.length, 1)
   const res = await read('/api/media/' + id, { Range: 'bytes=17-52' })
   assert.equal(res.status, 206)
@@ -628,4 +658,78 @@ test('LinkedIn analytics authorization survives eviction, remains owner-only and
   await request(path, { accountId: 1, action: 'disconnect', confirm: true })
   assert.equal((await request(query)).report, null)
   assert.equal((await request('/api/state')).accounts.length, 1)
+})
+
+test('A separate LinkedIn Page grant survives restart, and a draft-only writer can attach a private PDF', async (t) => {
+  const outgoing = []
+  const { start, request, login, read } = fixture(t, async (req) => {
+    const path = new URL(req.url).pathname
+    outgoing.push(path)
+    if (path === '/oauth/v2/accessToken')
+      return Response.json({
+        access_token: random(),
+        expires_in: 3600,
+        scope: 'rw_organization_admin,w_organization_social',
+      })
+    if (path === '/rest/organizationAcls')
+      return Response.json({
+        elements: [{ organization: 'urn:li:organization:42', role: 'ADMINISTRATOR', state: 'APPROVED' }],
+      })
+    if (path === '/rest/organizations/42') return Response.json({ id: 42, localizedName: 'Example' })
+    return new Response(null, { status: 403 })
+  })
+  const env = { POSTDESK_SQLITE_MEDIA: 'true' }
+  await start(env)
+  await login()
+  const { link } = await request('/api/linkedin-page', {
+    clientId: random(),
+    clientSecret: random(),
+    organizationId: '42',
+    confirm: true,
+  })
+  const callback =
+    '/oauth/linkedin-page/callback?code=example&state=' + new URL(link).searchParams.get('state')
+  await start(env)
+  assert.equal(await request(callback, null, 303), '/?connection=success')
+  await request(callback, null, 403)
+  const state = await request('/api/state')
+  assert.equal(state.accounts[0].page, true)
+  assert.equal(state.providers.linkedin.configured, false)
+  assert.equal(state.agents.length, 0)
+  await request('/api/linkedin-photo', { id: 1 }, 422)
+  const { token } = await request('/api/grant', { accountIds: [1], name: 'Page writer' })
+  await request('/api/linkedin-page', {}, 403, token)
+  await request('/api/delivery', { enabled: true })
+  const data = pdf
+  const doc = await request(
+    '/v2/media',
+    { base64: data.toString('base64'), alt: 'Report', mime: 'application/pdf' },
+    200,
+    token,
+  )
+  const draft = await request(
+    '/v2/social-sets/1/drafts',
+    {
+      platforms: {
+        linkedin: {
+          mentions: [{ name: 'Example', organization_id: '42' }],
+          posts: [{ text: '@Example', media_ids: [doc.id] }],
+        },
+      },
+    },
+    200,
+    token,
+  )
+  assert.equal(draft.platforms.linkedin.mentions[0].organization_id, '42')
+  assert.equal(draft.status, 'draft')
+  const media = '/api/media/' + doc.id
+  await request(media, null, 403, token)
+  const file = await read(media)
+  assert.match(file.headers.get('content-disposition'), /^attachment/)
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), data)
+  assert.deepEqual(outgoing, [
+    '/oauth/v2/accessToken',
+    '/rest/organizationAcls',
+    '/rest/organizations/42',
+  ])
 })

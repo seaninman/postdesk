@@ -34,8 +34,8 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
         <>
           <h3>LinkedIn drafts</h3>
           <p>
-            <strong>{agent.name}</strong> can prepare drafts for selected profiles. You approve every
-            LinkedIn post.
+            <strong>{agent.name}</strong> can prepare drafts for selected profiles and Pages. You approve
+            every LinkedIn post.
           </p>
           {members.map((member) => {
             const allowed = agent.accountIds.includes(member.id)
@@ -45,7 +45,7 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
                 <div className="accountrow">
                   <Avatar a={member} size={32} badge />
                   <div className="grow">
-                    <strong>{member.name}</strong>
+                    <strong>{member.page ? member.handle : member.name}</strong>
                     <small>
                       {allowed ? 'Draft only' : 'No access'} · ID {member.id}
                     </small>
@@ -67,7 +67,8 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
                         : 'Anyone with this key can create drafts, edit its own drafts and suggest times for this profile.'}
                     </p>
                     {action(
-                      (allowed ? 'Remove draft access for ' : 'Grant draft access for ') + member.name,
+                      (allowed ? 'Remove draft access for ' : 'Grant draft access for ') +
+                        (member.page ? member.handle : member.name),
                       () => changeAccess(member, !allowed),
                     )}
                   </>

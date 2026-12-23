@@ -1,3 +1,4 @@
+import { documentUpload } from './document.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { readSync } from 'node:fs'
 import { WorkspaceStore, check } from './core.mjs'
@@ -38,6 +39,11 @@ export class Store extends WorkspaceStore {
     }
   }
   async media({ base64, mime, alt = '' }, agent) {
+    if (mime === 'application/pdf') {
+      this.checkDocumentGrant(agent)
+      const doc = documentUpload({ base64, mime, alt })
+      return this.insertImage(doc.bytes, mime, doc.alt, agent?.id ?? null)
+    }
     check(
       typeof base64 === 'string' &&
         base64.length <= 6666668 &&

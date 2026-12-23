@@ -12,6 +12,18 @@ Choose **+** on a future day, an open hour in Week, or a free posting time. Sele
 
 A dashed card means **Planned**. The post remains a draft and cannot publish automatically. For a draft that supports scheduling, **Schedule** in the editor also offers **Save as planned draft**. To approve delivery, open the editor and review the schedule, destinations and contents. X replies that require a browser handoff still require manual posting. **Unverified** means Postdesk recorded a handoff without confirming delivery.
 
+## Coordinate a launch
+
+In **Plan → Launch**, choose a saved original draft and a start time. Add one to seven drafts on other profiles. Each profile can appear once in the launch. A zero-minute delay means the follow-up is eligible as soon as the original finishes. Set a delay up to seven days (10,080 minutes) for each follow-up. Review the full content and accounts before choosing **Approve and schedule launch**. This is an owner-only publishing approval. Live API delivery can use credits.
+
+- **Publish post** sends a separate approved post after every destination and thread post in the original succeeds.
+- **Quote the original on X** links a single text post on another X account to the first X receipt. Automatic delivery requires the configured Enterprise quote entitlement. In simulation the draft ID stands in for the X ID.
+- **Prepare a manual X quote** is available when automatic quotes are unavailable. As soon as the original succeeds, the quote returns to Drafts with a planned date and the original X ID. At the planned time open **Quote on X**, verify the account, and finish the quote manually. A manual selection never grants automatic delivery.
+
+The queue shows linked drafts as `waiting` with estimated times. A writer can still see its own waiting drafts but cannot approve, edit or move them. Move the original and all estimates together using **Manage launch**. Cancel the launch to unlock drafts and restore their prior plans. Ordinary moves, swaps and undo do not change individual members while linked. An original that fails, misses the delivery window, has an uncertain outcome or lacks the required X receipt holds the follow-ups. Check the delivery record before canceling the launch. Cancellation never retracts a sent post.
+
+Once the original finishes successfully, Postdesk recalculates delays from actual completion. Follow-ups then have independent schedules or manual plans. Cancel each remaining schedule separately if needed. Before reverting to software without this feature or migrating the workspace, cancel outstanding launches in Plan.
+
 ## Move, swap or cancel
 
 Drag a planned or scheduled post onto a day or time, or select the card's clock button. Check the date and time, then save. For scheduled posts, **Confirm reschedule** keeps the existing approval and changes when delivery runs. Live delivery can use provider credits. Closing the dialog leaves the old time in place. The server rejects a stale version, a paused workspace reschedule, or a post already due, sending or partially delivered.

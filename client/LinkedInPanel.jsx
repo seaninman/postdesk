@@ -161,6 +161,11 @@ function Member({ member, members, choose, state, notify, Trend, Ranking, BestTi
               Development tier before adding any other product. Use the app only as approved.
             </li>
             <li>
+              Wait for approval. In Auth, confirm both <code>r_member_postAnalytics</code> and{' '}
+              <code>r_member_profileAnalytics</code> appear under OAuth scopes. If either is missing,
+              leave analytics disconnected. You can still publish.
+            </li>
+            <li>
               Under Auth, add this redirect URL. <code>{data.callback}</code>
             </li>
           </ol>

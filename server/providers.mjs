@@ -1,3 +1,7 @@
+import { linkedInPageClient } from './linkedin-pages.mjs'
+import * as companyPosts from './linkedin-posts.mjs'
+import { articleContent } from './article-content.mjs'
+import { pollPayload, audience } from './post-formats.mjs'
 import { linkedInMetrics } from './linkedin-metrics.mjs'
 import { checkedReply } from './reply-preview.mjs'
 import { publicationType } from './usage.mjs'
@@ -63,10 +67,36 @@ function checkRedirect(redirectUri, native) {
   validate(!native || loopback, 'LinkedIn native OAuth requires a loopback IP.')
 }
 
+async function loadMedia(source, x) {
+  if (typeof source.load !== 'function') return source
+  let item
+  try {
+    item = await source.load()
+  } catch {
+    throw failure('Image retrieval', false)
+  }
+  validate(item?.mime?.startsWith('image/'), 'Invalid image attachment.')
+  checkMedia([item], x)
+  return item
+}
 function checkMedia(images, x) {
-  validate(Array.isArray(images) && images.length <= 4, 'Use at most four images per post.')
+  validate(Array.isArray(images) && images.length <= 20, 'Too many images for this network.')
+  if (images.some((item) => item?.mime === 'application/pdf')) {
+    const doc = images[0]
+    validate(
+      !x &&
+        images.length === 1 &&
+        doc.bytes instanceof Uint8Array &&
+        doc.bytes.length > 0 &&
+        doc.bytes.length <= 5000000 &&
+        typeof doc.alt === 'string' &&
+        doc.alt.trim() &&
+        doc.alt.length <= 200,
+      'Use a single LinkedIn PDF with a title.',
+    )
+    return
+  }
   if (images.some((item) => item?.mime === 'video/mp4')) {
-    validate(x, 'MP4 uploads are only available for X.')
     validate(images.length === 1, 'Attach one video without any other media.')
     const { bytes, alt, readRange, size } = images[0]
     const length = bytes instanceof Uint8Array ? bytes.length : typeof readRange === 'function' ? size : 0
@@ -74,10 +104,12 @@ function checkMedia(images, x) {
       Number.isSafeInteger(length) && length > 0 && length <= 100_000_000,
       'Use an MP4 up to 100 MB.',
     )
+    validate(x || length >= 75000, 'LinkedIn videos require at least 75 KB.')
     validate(alt == null || alt === '', 'Image descriptions cannot be applied to videos.')
     return
   }
   for (const image of images) {
+    if (images.length > 4 && typeof image?.load === 'function') continue
     validate(
       image &&
         image.bytes instanceof Uint8Array &&
@@ -409,42 +441,6 @@ export function createProviders({
     return id
   }
 
-  async function uploadLinkedIn(image, owner, headers) {
-    const init = await request(
-      'LinkedIn image registration',
-      LI + '/rest/images?action=initializeUpload',
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ initializeUploadRequest: { owner } }),
-      },
-    )
-    const id = init?.value?.image
-    const url = URL.parse(init?.value?.uploadUrl)
-    // The upload needs the member token. Never send it to an arbitrary URL.
-    validate(
-      typeof id === 'string' &&
-        /^urn:li:image:[\w-]+$/.test(id) &&
-        url &&
-        !url.username &&
-        !url.password &&
-        ((url.origin === 'https://www.linkedin.com' && url.pathname.startsWith('/dms-uploads/')) ||
-          (url.origin === LI && url.pathname.startsWith('/mediaUpload/'))),
-      'LinkedIn returned an unexpected image destination.',
-    )
-    await request(
-      'LinkedIn image upload',
-      url.href,
-      {
-        method: 'PUT',
-        headers: { Authorization: headers.Authorization, 'Content-Type': image.mime },
-        body: image.bytes,
-      },
-      { json: false },
-    )
-    return { id, ...(image.alt ? { altText: image.alt } : {}) }
-  }
-
   async function publish({
     platform,
     tokens,
@@ -453,13 +449,20 @@ export function createProviders({
     replyTo,
     quoteId,
     images = [],
+    mentions,
+    repostUrn,
+    poll,
+    article,
+    replySettings,
     madeWithAi = false,
     paidPartnership = false,
   }) {
     validate(platform === 'x' || platform === 'linkedin', 'Unsupported provider.')
     const x = platform === 'x'
+    const page = !x && /^organization:[1-9]\d{0,21}$/.test(identity?.id)
     validate(
-      typeof identity?.id === 'string' && (x ? X_ID : LI_ID).test(identity.id),
+      typeof identity?.id === 'string' &&
+        (page ? tokens?.page === identity.id : !tokens?.page && (x ? X_ID : LI_ID).test(identity.id)),
       'Invalid account identity.',
     )
     validate(
@@ -467,13 +470,80 @@ export function createProviders({
       'Renew authorization before publishing.',
     )
     checkMedia(images, x)
-    validate(typeof text === 'string' && (text.trim() || images.length), 'Add post text or media.')
+    if (article) {
+      validate(
+        x && !replyTo && !quoteId && !poll && !replySettings && !madeWithAi && !paidPartnership,
+        'X Articles must be standalone posts.',
+      )
+      validate(
+        typeof article.title === 'string' &&
+          article.title.trim() &&
+          !/[\r\n]/.test(article.title) &&
+          [...article.title].length <= 100 &&
+          typeof text === 'string' &&
+          text.trim() &&
+          text.length <= 100_000,
+        'Enter a valid article title and body.',
+      )
+      validate(
+        images.length <= 1 && images.every((img) => img.mime.startsWith('image/')),
+        'Use a single image for the article cover.',
+      )
+    }
+    validate(
+      !poll || (!images.length && !replyTo && !quoteId && !article),
+      'Polls require an original post without media.',
+    )
+    const ballot = poll && pollPayload(poll, x)
+    validate(
+      !replySettings || (x && audience.includes(replySettings) && !replyTo && !article),
+      'Invalid reply audience.',
+    )
+    validate(
+      typeof text === 'string' && (text.trim() || images.length || (!x && (repostUrn || ballot))),
+      'Add post text or media.',
+    )
+    const commentary = companyPosts.validateLinkedIn(
+      { repostUrn, mentions, poll, posts: [{ text, mediaIds: images }] },
+      { platform },
+      true,
+    )
     const auth = { Authorization: 'Bearer ' + tokens.accessToken }
     const headers = { ...auth, 'Content-Type': 'application/json' }
     if (x) {
       validate(!(replyTo && quoteId), 'Choose either a reply or a quote.')
+      if (article) {
+        const payload = { title: article.title, content_state: articleContent(text) }
+        if (images.length) {
+          payload.cover_media = {
+            media_category: 'tweet_image',
+            media_id: await uploadXImage(images[0], auth, identity.id),
+          }
+        }
+        const draft = await request('X Article draft', X + '/articles/draft', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        })
+        const articleId = draft?.data?.id
+        if (typeof articleId !== 'string' || !/^\d{1,19}$/.test(articleId))
+          throw failure('X Article draft', false)
+        recordUsage(identity.id, 'articleDraft')
+        const response = await request(
+          'X Article publication',
+          X + '/articles/' + articleId + '/publish',
+          { method: 'POST', headers },
+          { final: true },
+        )
+        const id = response?.data?.post_id
+        if (typeof id !== 'string' || !X_ID.test(id)) throw failure('X Article publication', true)
+        recordUsage(identity.id, 'article')
+        return { id, url: 'https://x.com/i/status/' + id }
+      }
       const activity = publicationType(text, replyTo)
       const body = text ? { text } : {}
+      if (ballot) body.poll = ballot
+      if (replySettings) body.reply_settings = replySettings
       if (replyTo) {
         validate(typeof replyTo === 'string' && X_ID.test(replyTo), 'Invalid X reply target.')
         body.reply = { in_reply_to_tweet_id: replyTo }
@@ -487,7 +557,8 @@ export function createProviders({
       if (paidPartnership === true) body.paid_partnership = true
       if (images.length) {
         const media_ids = []
-        for (const item of images) {
+        for (const source of images) {
+          const item = await loadMedia(source, true)
           const upload = item.mime === 'video/mp4' ? uploadXVideo : uploadXImage
           media_ids.push(await upload(item, auth, identity.id))
         }
@@ -508,11 +579,11 @@ export function createProviders({
     validate(!replyTo && !quoteId, 'LinkedIn supports original posts only.')
     headers['LinkedIn-Version'] = linkedInVersion
     headers['X-Restli-Protocol-Version'] = '2.0.0'
-    const author = 'urn:li:person:' + identity.id
+    const author = (page ? 'urn:li:' : 'urn:li:person:') + identity.id
     const body = {
       author,
-      // LinkedIn "little" syntax would otherwise treat punctuation as markup.
-      commentary: text.replace(/[|{}@\[\]()<>#\\*_~]/g, '\\$&'),
+      commentary,
+      ...(repostUrn && { reshareContext: { parent: repostUrn } }),
       visibility: 'PUBLIC',
       distribution: {
         feedDistribution: 'MAIN_FEED',
@@ -522,8 +593,12 @@ export function createProviders({
       lifecycleState: 'PUBLISHED',
       isReshareDisabledByAuthor: false,
     }
+    if (ballot) body.content = { poll: ballot }
     const media = []
-    for (const image of images) media.push(await uploadLinkedIn(image, author, headers))
+    for (const image of images)
+      media.push(
+        await companyPosts.uploadLinkedIn(await loadMedia(image, false), author, headers, request, wait),
+      )
     if (media.length === 1) body.content = { media: media[0] }
     if (media.length > 1) body.content = { multiImage: { images: media } }
     const result = await request(
@@ -577,6 +652,7 @@ export function createProviders({
     authorize,
     exchange,
     refreshLinkedInPhoto,
+    linkedInPage: linkedInPageClient(request, linkedInVersion),
     linkedInMetrics: linkedInMetrics(request, linkedInVersion),
     refresh,
     publish,

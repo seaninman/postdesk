@@ -1,6 +1,10 @@
+import { LinkedInDialog } from './LinkedInTools'
+import { Finisher, FormatPreview, hasFormats } from './FormatPreview'
 import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { localMinute } from '../server/calendar.mjs'
+import { DraftReview } from './DraftReview'
+import { Appearance } from './Appearance'
 import { AgentPublishing } from './AgentPublishing'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers, RefreshCw } from 'lucide-react'
 import {
@@ -47,6 +51,7 @@ const titles = {
   slots: 'Posting times',
   settings: 'Workspace settings',
   history: 'Draft activity',
+  comments: 'Draft comments',
   file: 'Agent key saved',
   token: 'Save the agent key',
   choose: 'New draft',
@@ -70,7 +75,8 @@ function MediaUsage({ state }) {
     </>
   )
 }
-function VideoDialog({ close, attach, videoBytes, state }) {
+function VideoDialog({ close, attach, videoBytes, state, linkedin }) {
+  const minimum = linkedin ? 3 : 0.5
   const limitMB = videoBytes / 1_000_000
   const [selection, select] = useState(null)
   const [duration, setDuration] = useState(null)
@@ -79,7 +85,7 @@ function VideoDialog({ close, attach, videoBytes, state }) {
   const request = useRef(null)
   const busy = progress !== null
   const invalidDuration =
-    duration !== null && (!Number.isFinite(duration) || duration < 0.5 || duration > 1200)
+    duration !== null && (!Number.isFinite(duration) || duration < minimum || duration > 1200)
   useEffect(
     () => () => {
       if (selection) URL.revokeObjectURL(selection.url)
@@ -93,6 +99,7 @@ function VideoDialog({ close, attach, videoBytes, state }) {
     setDuration(null)
     select(null)
     if (!file) return
+    if (linkedin && file.size < 75000) return fail('LinkedIn videos require at least 75 KB.')
     if (
       !file.size ||
       file.size > videoBytes ||
@@ -135,7 +142,7 @@ function VideoDialog({ close, attach, videoBytes, state }) {
   return (
     <Modal title="Add video" close={close}>
       <label>
-        MP4 video for X
+        MP4 video for {linkedin ? 'LinkedIn' : 'X'}
         <input
           type="file"
           accept="video/mp4,.mp4"
@@ -144,7 +151,7 @@ function VideoDialog({ close, attach, videoBytes, state }) {
         />
       </label>
       <small className="videolimits">
-        Up to {limitMB} MB · 0.5 seconds to 20 minutes
+        Up to {limitMB} MB · {minimum} seconds to 20 minutes
         <br />
         H.264 video with optional AAC audio
         {state.mediaLimits && (
@@ -171,7 +178,9 @@ function VideoDialog({ close, attach, videoBytes, state }) {
       )}
       {(invalidDuration || error) && (
         <div className="red note" role="alert">
-          {invalidDuration ? 'Choose a video between 0.5 seconds and 20 minutes long.' : error}
+          {invalidDuration
+            ? 'Choose a video between ' + minimum + ' seconds and 20 minutes long.'
+            : error}
         </div>
       )}
       {busy && (
@@ -183,7 +192,7 @@ function VideoDialog({ close, attach, videoBytes, state }) {
       <button
         type="button"
         className="btn primary full"
-        disabled={!selection || busy || invalidDuration}
+        disabled={!selection || busy || invalidDuration || (linkedin && (duration === null || !!error))}
         onClick={submit}
       >
         {busy ? 'Uploading…' : 'Attach video'}
@@ -298,7 +307,7 @@ export function Dialogs({
       <div className="grow">
         <strong>{a.name}</strong>
         <small>
-          {a.platform === 'x' ? a.handle : 'LinkedIn'}
+          {a.platform === 'x' ? a.handle : a.page ? 'LinkedIn Page' : 'LinkedIn'}
           {state.live ? (a.method === 'browser' ? ' · Browser' : ' · API') : ''} · ID {a.id}
         </small>
       </div>
@@ -348,9 +357,12 @@ export function Dialogs({
   const restricted = d?.targets.some(
     (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !canReply(state, t))),
   )
+  if (['mentions', 'document', 'repost', 'linkedinPage'].includes(kind))
+    return <LinkedInDialog {...{ kind, t, modify, close, attach, state, busy, run, error, value }} />
   if (kind === 'video')
     return (
       <VideoDialog
+        linkedin={acct(state, t.accountId)?.platform === 'linkedin'}
         close={close}
         attach={attach}
         state={state}
@@ -388,7 +400,17 @@ export function Dialogs({
                 () => (kind === 'choose' ? newDraft(value, a.id) : scope(a.id)),
                 accountId === a.id,
               )}
-              {state.live && kind === 'accounts' && a.platform === 'linkedin' && (
+              {state.live && kind === 'accounts' && a.page && (
+                <button
+                  className="blue"
+                  disabled={busy}
+                  onClick={() => open('linkedinPage', { reconnectId: a.id })}
+                  aria-label={'Reconnect LinkedIn Page for ' + a.name}
+                >
+                  Reconnect
+                </button>
+              )}
+              {state.live && kind === 'accounts' && a.platform === 'linkedin' && !a.page && (
                 <>
                   <button
                     className="blue"
@@ -618,6 +640,15 @@ export function Dialogs({
                   >
                     {state.providers.linkedin.configured ? 'LinkedIn app settings' : 'Set up LinkedIn'}
                   </button>
+                  {!member && (
+                    <button
+                      type="button"
+                      className="btn secondary full"
+                      onClick={() => open('linkedinPage')}
+                    >
+                      Connect a company Page
+                    </button>
+                  )}
                 </>
               ) : state.providers[platform].configured ? (
                 <p>
@@ -1050,8 +1081,12 @@ export function Dialogs({
                   const old = d.targets.find(
                     (t) => acct(state, t.accountId).platform === acct(state, id).platform,
                   )
-                  return old ? { ...old, accountId: id } : empty(id, d.targets[0].posts[0].text)
+                  return old
+                    ? { ...old, accountId: id }
+                    : empty(id, d.targets[0].article ? '' : d.targets[0].posts[0].text)
                 })
+              if (targets.some((tg) => hasFormats(tg) && acct(state, tg.accountId).method === 'browser'))
+                return fail('Remove post options before switching to a browser profile.')
               selectDest(targets)
               close()
             },
@@ -1171,8 +1206,15 @@ export function Dialogs({
             X post type
             <select value={type} onChange={(e) => setType(e.target.value)}>
               <option value="original">Original post</option>
-              <option value="replyTo">Reply</option>
-              <option value="quoteId">Quote</option>
+              <option value="replyTo" disabled={hasFormats(t)}>
+                Reply
+              </option>
+              <option
+                value="quoteId"
+                disabled={!!(t.article || t.poll || (state.live && !state.quotes && hasFormats(t)))}
+              >
+                Quote
+              </option>
             </select>
           </label>
           {type !== 'original' && (
@@ -1236,8 +1278,12 @@ export function Dialogs({
       {kind === 'remove' && (
         <>
           <p>Remove post {value + 1} and its attachments from this thread?</p>
+          {t.finisher && t.posts.length === 2 && <p>This will also remove the thread finisher.</p>}
           {action('Remove post', () => {
-            modify({ posts: t.posts.filter((_, i) => i !== value) })
+            modify({
+              posts: t.posts.filter((_, i) => i !== value),
+              ...(t.posts.length === 2 && { finisher: undefined }),
+            })
             close()
           })}
         </>
@@ -1246,6 +1292,20 @@ export function Dialogs({
         <>
           <label>
             Publish time · {state.zone}
+            {state.live &&
+              !state.replies &&
+              d.targets
+                .filter((t) => t.replyTo && state.replyExpiry?.[t.accountId + ':' + t.replyTo])
+                .map((t) => (
+                  <small key={t.accountId}>
+                    Schedule by{' '}
+                    {fmt(
+                      new Date(state.replyExpiry[t.accountId + ':' + t.replyTo] - 300000).toISOString(),
+                      state.zone,
+                    )}
+                    . If the check expires before delivery, Postdesk will stop without a paid lookup.
+                  </small>
+                ))}
             <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} />
           </label>
           {next && (
@@ -1312,19 +1372,32 @@ export function Dialogs({
                         ? ' · Already sent, will skip'
                         : ''}
                     </small>
-                    <div className="copy">{p.text}</div>
+                    {!tg.article && <div className="copy">{p.text}</div>}
+                    {i === 0 && <FormatPreview t={tg} showBody />}
                     <PostMedia post={p} state={state} />
                     {hasVideo(state, p) ? (
                       <small>MP4 video</small>
                     ) : (
-                      p.mediaIds.map((id) => (
-                        <small key={id}>
-                          Alt text · {state.media.find((m) => m.id === id)?.alt || 'None'}
-                        </small>
-                      ))
+                      p.mediaIds
+                        .filter((id) => state.media.find((m) => m.id === id)?.mime !== 'application/pdf')
+                        .map((id) => (
+                          <small key={id}>
+                            Alt text · {state.media.find((m) => m.id === id)?.alt || 'None'}
+                          </small>
+                        ))
                     )}
                   </div>
                 ))}
+                <Finisher t={tg} receipts={d.receipts} />
+                {state.live && tg.article && (
+                  <small>
+                    X will create a draft and publish it. Both requests may use credits. If publication
+                    fails, an unpublished draft may remain on X.
+                  </small>
+                )}
+                {state.live && tg.finisher && (
+                  <small>The finisher is an extra reply with a link and may use X credits.</small>
+                )}
                 {tg.madeWithAi && <small>Made with AI</small>}
                 {tg.paidPartnership && <small>Paid partnership</small>}
               </div>
@@ -1390,6 +1463,7 @@ export function Dialogs({
                 : 'API delivery enabled'
               : 'Demo mode · No external publishing'}
           </div>
+          <Appearance />
           <p>Workspace time zone · {state.zone}</p>
           {(state.live
             ? ['xapp', 'linkedinApp', 'delivery', 'accounts', 'agents', 'slots']
@@ -1413,6 +1487,9 @@ export function Dialogs({
             </p>
           )}
         </>
+      )}
+      {['history', 'comments'].includes(kind) && d.status !== 'trashed' && (
+        <DraftReview key={d.id} {...{ state, d, kind, reload, close, notify }} />
       )}
       {kind === 'history' && (
         <>

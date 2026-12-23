@@ -12,6 +12,8 @@ export const tables = {
   agents: 'id,name,accountIds',
   drafts: 'id,version,author,agent,data,status,createdAt,updatedAt,scheduledAt,postedAt,receipts,error',
   events: 'id,draft,version,action,actor,at',
+  draftVersions: 'draft,version,at,actor,data,media',
+  draftComments: 'id,draft,parent,version,actor,agent,at,body,resolved',
 }
 export const configNames = ['x-app', 'linkedin-app', 'last-drafts', 'last-media']
 
@@ -47,7 +49,14 @@ function restore(store, manifest) {
       const fields = columns.split(',')
       const sql =
         'INSERT INTO ' + table + '(' + columns + ') VALUES(' + fields.map(() => '?').join(',') + ')'
+      if (['draftVersions', 'draftComments'].includes(table) && manifest[table] === undefined) continue
       for (const row of manifest[table]) {
+        if (table === 'draftVersions' || table === 'draftComments') {
+          requireValid(store.get('SELECT 1 FROM drafts WHERE id=?', row.draft))
+          const field = table === 'draftVersions' ? 'data' : 'body'
+          row[field] = Buffer.from(row[field], 'base64')
+          if (table === 'draftVersions') requireValid(Array.isArray(JSON.parse(row.media)))
+        }
         if (table === 'config') requireValid(configNames.includes(row.name))
         if (table === 'accounts') {
           requireValid(['x', 'linkedin'].includes(row.platform))
@@ -174,7 +183,7 @@ export async function importWorkspace(request, store, env) {
     if (manifest.mode !== mode || manifest.version !== 1) return reply(422)
     for (const row of manifest.media) {
       requireValid(Number.isSafeInteger(row.id) && row.id > 0 && validHash(row.sha256))
-      requireValid(['image/png', 'image/jpeg', 'video/mp4'].includes(row.mime))
+      requireValid(['image/png', 'image/jpeg', 'video/mp4', 'application/pdf'].includes(row.mime))
       const object = await env.MEDIA.head(mediaKey(row))
       requireValid(
         object?.size === row.size && Buffer.from(object.checksums.sha256).toString('hex') === row.sha256,

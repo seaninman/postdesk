@@ -358,7 +358,7 @@ try {
   })
   await page.reload()
   await click('Write')
-  await click('Review & publish')
+  await click('Quote on X')
   await dialog.getByText('Continuation', { exact: true }).waitFor()
   assert.equal(await button('Copy text').count(), 2)
   const [quotePopup] = await Promise.all([
@@ -377,7 +377,7 @@ try {
   assert.equal(quotes.length, 2)
   await reopened.close()
   await click('Return to draft')
-  await button('Review & publish').waitFor()
+  await button('Quote on X').waitFor()
   assert.equal((await agent(path + '/' + quote.id)).status, 'draft')
   assert.deepEqual(errors, [])
   console.log('Passed threaded quote fallback without sending the draft to a composer')

@@ -27,6 +27,7 @@ function serveMedia(store, id, req) {
     end = size - 1
   const range = req.headers.range
   const headers = { 'Accept-Ranges': 'bytes' }
+  if (mime === 'application/pdf') headers['Content-Disposition'] = 'attachment; filename="postdesk.pdf"'
   if (range !== undefined) {
     const match = /^bytes=(\d*)-(\d*)$/i.exec(range)
     if (match?.[1]) {

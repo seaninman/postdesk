@@ -47,7 +47,7 @@
 }
 .insInner p[role='alert'],
 .insForm p[role='alert'] {
-  color: #b7253a;
+  color: light-dark(#b7253a, #ff8990);
 }
 .insInner h1 {
   font-size: 27px;

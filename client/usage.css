@@ -32,7 +32,7 @@
 }
 .usageIcon[aria-current] {
   color: var(--blue);
-  background: #e7edff;
+  background: light-dark(#e7edff, var(--wash));
 }
 .usageIcon span {
   position: absolute;
@@ -134,8 +134,8 @@
 }
 .usageLabel span {
   margin-left: auto;
-  background: #e8f9f3;
-  color: #067557;
+  background: light-dark(#e8f9f3, #163631);
+  color: light-dark(#067557, #6ce1bd);
   font-size: 11px;
   font-weight: 600;
   border-radius: 6px;
@@ -143,13 +143,13 @@
 }
 .usageLabel span:not(.level0),
 .usageNotice {
-  background: #fff5e3;
-  color: #984c06;
+  background: light-dark(#fff5e3, #392d20);
+  color: light-dark(#984c06, #ffd299);
 }
 .usageLabel span.level3,
 .usageNotice.level3 {
-  background: #ffedef;
-  color: #b32036;
+  background: light-dark(#ffedef, #41242d);
+  color: light-dark(#b32036, #ff8990);
 }
 .usageNotice {
   border-radius: 10px;
@@ -186,7 +186,7 @@
   gap: 3px;
   padding: 3px;
   border-radius: 9px;
-  background: #f1f4f8;
+  background: light-dark(#f1f4f8, #242e40);
 }
 .usageSwitch button {
   padding: 6px 11px;
@@ -197,7 +197,7 @@
 }
 .usageSwitch [aria-pressed='true'] {
   color: var(--ink);
-  background: white;
+  background: var(--surface);
   box-shadow: 0 1px 3px #25304e20;
 }
 .usageEmpty {
@@ -258,7 +258,7 @@
   display: block;
   color: var(--blue);
   z-index: 1;
-  background: white;
+  background: var(--surface);
 }
 .usageTable {
   margin-top: 12px;
@@ -271,7 +271,7 @@
   gap: 16px;
 }
 .usageTable > div + div {
-  border-top: 1px solid #edf0f5;
+  border-top: 1px solid light-dark(#edf0f5, #374356);
 }
 .usageTable > div:first-child,
 .usageTable > div > span:nth-child(2) {
@@ -290,7 +290,7 @@
 }
 .usageTable em {
   flex: 1;
-  background: #edf0f5;
+  background: light-dark(#edf0f5, #242e40);
   border-radius: 8px;
 }
 .usageTable b {
@@ -313,7 +313,7 @@
 }
 .usageForm p[role='alert'],
 .usagePage p[role='alert'] {
-  color: #b32036;
+  color: light-dark(#b32036, #ff8990);
   margin-top: 10px;
 }
 @media (max-width: 1100px) {
@@ -387,7 +387,7 @@
 .usageCreditBar {
   height: 6px;
   border-radius: 5px;
-  background: #edf0f5;
+  background: light-dark(#edf0f5, #242e40);
   margin: 0 0 7px;
 }
 .usageCreditBar div {

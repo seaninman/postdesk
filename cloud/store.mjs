@@ -1,3 +1,4 @@
+import { documentUpload } from '../server/document.mjs'
 import { Buffer } from 'node:buffer'
 import { WorkspaceStore, check } from '../server/core.mjs'
 import {
@@ -9,7 +10,7 @@ import {
   recordMedia,
 } from './sqlite-media.mjs'
 import { sanitizeImage } from './formats.mjs'
-import { avatar, providerMedia, uploadImage, uploadVideo } from './media.mjs'
+import { avatar, providerMedia, uploadDocument, uploadImage, uploadVideo } from './media.mjs'
 
 // SQL bindings on Workers use ArrayBuffer for blobs. Limit each binding
 // to the view, especially when a Buffer shares a larger backing page.
@@ -69,6 +70,12 @@ export class CloudStore extends WorkspaceStore {
   }
   async media(data, agent, recheck) {
     check(this.mediaEnabled, 'This workspace has no media processor.', 409)
+    if (data.mime === 'application/pdf') {
+      this.checkDocumentGrant(agent)
+      const doc = documentUpload(data)
+      if (this.mediaLimits) return recordMedia(this, doc, agent, recheck)
+      return this.record(await uploadDocument(this.env, doc), agent, recheck)
+    }
     if (this.mediaLimits) return recordMedia(this, imageUpload(data), agent, recheck)
     return this.record(await uploadImage(this.env, data), agent, recheck)
   }
@@ -82,6 +89,7 @@ export class CloudStore extends WorkspaceStore {
       const writer = recheck()
       check(writer?.id === agent?.id, 'Invalid grant', 403)
       if (mime === 'video/mp4') this.checkVideoGrant(writer)
+      if (mime === 'application/pdf') this.checkDocumentGrant(writer)
       const id = this.nextId('media')
       this.run(
         'INSERT INTO media(id,agent,mime,alt,key,size) VALUES(?,?,?,?,?,?)',
@@ -128,6 +136,8 @@ export class CloudStore extends WorkspaceStore {
     let start = 0,
       end = size - 1
     const headers = new Headers({ 'Content-Type': mime, 'Accept-Ranges': 'bytes' })
+    if (mime === 'application/pdf')
+      headers.set('Content-Disposition', 'attachment; filename="postdesk.pdf"')
     if (range !== null) {
       const match = /^bytes=(\d*)-(\d*)$/i.exec(range)
       if (match?.[1]) {

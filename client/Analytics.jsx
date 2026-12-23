@@ -310,19 +310,21 @@ function Budget({ settings, state, summary, scope, close, complete }) {
   const [accountId, choose] = useState(scope || summary.accounts[0]?.accountId)
   const [budget, setBudget] = useState(String(summary.dailyLimit / 1000))
   const [limit, setLimit] = useState(String(summary.limit))
+  const [intervalHours, setIntervalHours] = useState(summary.intervalHours ?? 24)
   const [ids, include] = useState(summary.accounts.filter((a) => a.daily).map((a) => a.accountId))
   const [busy, working] = useState(false)
   const [error, fail] = useState('')
   const available = summary.dailyLimit - summary.reserved
   const dailyLimit = Math.round(Number(budget) * 1000)
   const price = 10 + Number(limit) * 5
+  const automatic = price * ids.length * (24 / intervalHours)
   const save = async (e) => {
     e.preventDefault()
     if (busy) return
     working(true)
     try {
       const payload = settings
-        ? { action: 'settings', dailyLimit, limit: Number(limit), accountIds: ids }
+        ? { action: 'settings', dailyLimit, limit: Number(limit), accountIds: ids, intervalHours }
         : { action: 'refresh', accountId }
       const result = await api('/api/analytics', {
         ...payload,
@@ -375,7 +377,17 @@ function Budget({ settings, state, summary, scope, close, complete }) {
               Each refresh checks one follower count and up to {limit} recent posts. It reserves{' '}
               {usd(price)} even if the request fails.
             </p>
-            <strong>Daily refresh · 6 AM {state.zone}</strong>
+            <label>
+              Automatic refresh · {state.zone}
+              <select value={intervalHours} onChange={(e) => setIntervalHours(Number(e.target.value))}>
+                <option value={24}>Daily at 6 AM</option>
+                {[12, 6, 3, 2, 1].map((n) => (
+                  <option value={n} key={n}>
+                    {n === 1 ? 'Hourly' : 'Every ' + n + ' hours'}
+                  </option>
+                ))}
+              </select>
+            </label>
             {summary.accounts.map(({ accountId: id }) => {
               const a = acct(state, id)
               return (
@@ -396,12 +408,15 @@ function Budget({ settings, state, summary, scope, close, complete }) {
             })}
             <p>
               {ids.length
-                ? usd(price * ids.length) +
-                  ' per day for automatic reads if budget remains. New schedules begin tomorrow.'
+                ? usd(automatic) +
+                  ' per day for automatic reads if budget remains. ' +
+                  (intervalHours === 24
+                    ? 'New schedules begin tomorrow.'
+                    : 'New schedules start at the next matching hour, including today.')
                 : 'Automatic reads are off. A zero limit also disables manual reads.'}
             </p>
-            {dailyLimit < price * ids.length && (
-              <p role="alert">Raise the daily limit or select fewer accounts.</p>
+            {dailyLimit < automatic && (
+              <p role="alert">Refresh less often, select fewer accounts or raise the daily limit.</p>
             )}
           </>
         ) : (
@@ -437,13 +452,14 @@ function Budget({ settings, state, summary, scope, close, complete }) {
         {error && <p role="alert">{error}</p>}
         <button
           className="btn primary full"
-          disabled={busy || (settings ? dailyLimit < price * ids.length : available < summary.cost)}
+          disabled={busy || (settings ? dailyLimit < automatic : available < summary.cost)}
         >
           {busy
             ? 'Working…'
             : settings
               ? ids.length
-                ? 'Enable daily reads · ' + usd(price * ids.length)
+                ? (intervalHours === 24 ? 'Enable daily reads · ' : 'Enable automatic reads · ') +
+                  usd(automatic)
                 : 'Save settings'
               : 'Refresh now · ' + usd(summary.cost)}
         </button>
@@ -548,7 +564,7 @@ function Results({ report, state, scope, show }) {
 
 export function Analytics({ state, select, button, accountId, notify, reload, analyticsReturn }) {
   const members = state.accounts.filter(
-    (a) => state.live && a.platform === 'linkedin' && a.method === 'api',
+    (a) => state.live && a.platform === 'linkedin' && a.method === 'api' && !a.page,
   )
   const [tab, switchTab] = useState(null)
   const current =

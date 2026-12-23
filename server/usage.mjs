@@ -13,6 +13,8 @@ const rates = {
   read: 5,
   metadata: 5,
   upload: null,
+  articleDraft: null,
+  article: null,
 }
 export function publicationType(text, reply) {
   const link = twitter.extractUrls(text).length > 0

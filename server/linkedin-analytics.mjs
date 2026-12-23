@@ -16,7 +16,10 @@ export function linkedInAnalytics(store, client, origin, flows) {
   const profile = (id) => {
     check(store.live && Number.isSafeInteger(id), 'Choose a connected LinkedIn member.')
     const a = store.account(id)
-    check(a.platform === 'linkedin' && a.method === 'api', 'Choose a connected LinkedIn member.')
+    check(
+      a.platform === 'linkedin' && !a.page && a.method === 'api',
+      'Choose a connected LinkedIn member.',
+    )
     return a
   }
   const tomorrow = () =>

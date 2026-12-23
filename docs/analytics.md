@@ -9,11 +9,11 @@ Postdesk opens Analyze on normal loads. First-time setup and account authorizati
 ## Getting started
 
 1. In Analyze, choose how many recent posts to request per profile (5 to 100, default 10). Set the workspace's daily analytics budget.
-2. For a one-time check, leave daily refresh off, save the budget and confirm a manual refresh on the intended profile. Check the last successful import time before interpreting the report.
-3. For ongoing collection, select the profiles to refresh daily and confirm. Each starts at 06:00 the next day in the workspace time zone. If the server is offline, the next available run imports one snapshot per overdue profile. It does not replay missed days.
-4. To stop future collection, clear the daily selections and set the daily budget to $0. Existing snapshots expire automatically. Wait for any in-progress lookup to finish before changing settings.
+2. For a one-time check, leave automatic refresh off, save the budget and confirm a manual refresh on the intended profile. Check the last successful import time before interpreting the report.
+3. For ongoing collection, select the profiles and frequency, then confirm. Daily reads begin at 06:00 the next day in the workspace timezone. Existing daily schedules stay on that setting. Faster schedules start at the next matching hour, possibly today. Every 12 hours runs at 06:00 and 18:00. Every 6, 3, 2 or 1 hours starts its daily cycle at midnight. Missed runs after downtime result in one snapshot per overdue profile.
+4. To stop future collection, clear the selected profiles and set the daily budget to $0. Existing snapshots expire automatically. Wait for any in-progress lookup to finish before changing settings.
 
-A manual refresh on a scheduled profile replaces its outstanding run and schedules the next one for tomorrow. A failed or interrupted refresh pauses collection for that profile and preserves its last good data. Check the X connection, try a manual refresh and re-enable the daily selection if wanted. A scheduled lookup that would exceed the budget skips to the next day.
+A manual refresh on a scheduled profile replaces its outstanding run and schedules the next one for the next matching hour (tomorrow at 06:00 for daily reads). A failed or interrupted refresh pauses collection for that profile and preserves its last good data. Check the X connection, try a manual refresh and re-enable automatic refresh if wanted. A scheduled lookup that would exceed the budget skips to the next day.
 
 ## Budget and billing
 
@@ -26,6 +26,7 @@ Each refresh uses the selected profile's OAuth authorization. It requests the [f
 |                          25 |               $0.135 |                    $0.405 |
 |                         100 |               $0.510 |                    $1.530 |
 
+- **Frequency** multiplies the per-refresh reservation by the number of profiles and scheduled runs per day. For example, three profiles with 10 posts each every six hours need $0.720 daily. Postdesk rejects settings above the chosen budget and never increases the limit automatically.
 - **Reserved** includes the full allowance for every attempt, even after an error or a short page. Manual and scheduled imports share this limit. Changing settings does not clear reservations. The budget resets at workspace midnight.
 - **Used** estimates the standard price for returned resources. It is included in the reservation. X may discount eligible app-owner reads or deduplicate reads. The separate workspace usage meter accounts for duplicate resources by UTC day. Estimates can differ from billing, especially when a request fails after leaving Postdesk.
 - **Scope** covers analytics requests from this workspace. Publishing, profile lookups, reply checks, other clients and provider price changes are outside this guard. Use the X Developer Console to check charges and manage provider-side spending limits. Postdesk never purchases credits.
@@ -47,7 +48,7 @@ Postdesk stores post IDs, dates, numeric metrics, daily follower counts and up t
 ## Owner endpoints
 
 - `GET /api/analytics?days=30&accountId=1` returns a cached report. Omit `accountId` for all connected X API profiles.
-- `POST /api/analytics` with `action: "settings"` takes `dailyLimit` in thousandths of a US dollar, `limit` in posts and `accountIds` for daily collection. An empty list disables daily collection.
+- `POST /api/analytics` with `action: "settings"` takes `dailyLimit` in thousandths of a US dollar, `limit` in posts and `accountIds` for automatic collection. Optional `intervalHours` accepts 1, 2, 3, 6, 12 or 24 and defaults to the existing interval. An empty list disables automatic collection.
 - `POST /api/analytics` with `action: "refresh"` takes one `accountId`. Check that profile's `error` and `lastAt` in the returned summary.
 
 Both writes require the current owner session, same-origin request, the owner header, `confirm: true` and the current `summary.revision`. A stale revision returns HTTP 409. Review the new budget state before confirming again.

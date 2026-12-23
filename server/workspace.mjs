@@ -26,7 +26,12 @@ export function workspaceProviders(store, source, customProviders, recordUsage) 
           !clientId.includes(':'),
         'Enter the OAuth 2.0 client ID and client secret without spaces.',
       )
-      if (store.get("SELECT 1 FROM accounts WHERE platform=? AND method='api'", platform))
+      if (
+        store.get(
+          "SELECT 1 FROM accounts WHERE platform=? AND method='api' AND remote NOT LIKE 'organization:%'",
+          platform,
+        )
+      )
         check(
           env[id] === clientId,
           'Use the original ' + label + ' app to renew credentials for connected accounts.',
