@@ -240,3 +240,82 @@ test('public previews require an owner session and a matching saved reply', asyn
   assert.equal(calls, 1)
   assert.deepEqual(store.draft(draft.id), draft)
 })
+
+test('only an explicit owner check can enable immediate replies for a specific account and original', async (t) => {
+  let reads = 0
+  const providers = {
+    configured: () => true,
+    checkReply: async ({ id, remote }) => {
+      reads++
+      return { eligible: remote === '789', preview: { id, handle: '@parent', text: 'Original from API' } }
+    },
+  }
+  const { request, login, store, restart, password } = fixture(t, { providers })
+  const accountId = store.connect(
+    'x',
+    { id: '789', name: 'Writer', handle: '@writer' },
+    { accessToken: random() },
+  )
+  const other = store.connect(
+    'x',
+    { id: '999', name: 'Other', handle: '@other' },
+    { accessToken: random() },
+  )
+  const target = {
+    accountId,
+    replyTo: '5678',
+    posts: [{ text: 'My reply' }],
+    replyPreview: { id: '5678', handle: '@author', text: '@writer' },
+  }
+  const d = store.create({ targets: [target] })
+  const path = '/api/check-reply'
+  const body = { id: '5678', accountId, draftId: d.id, version: d.version, confirmPaid: true }
+  await login()
+  assert.equal((await request(path, body)).status, 403)
+  restart({ env: { OWNER_PASSWORD: password, X_REPLY_CHECKS: 'true' } })
+  assert.equal((await request(path, body, { authorization: 'Bearer agent' })).status, 403)
+  assert.equal((await request(path, { ...body, confirmPaid: false })).status, 422)
+  assert.equal((await request(path, { ...body, version: 0 })).status, 409)
+  assert.equal((await request(path, { ...body, accountId: other })).status, 409)
+  assert.equal(reads, 0)
+  const validate = (target) => store.validate({ targets: [target] }, null, 'api')
+  assert.throws(() => validate(target), /Replies are disabled/)
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await (await request(path, body)).json(), { eligible: true })
+  assert.equal(reads, 1)
+  assert.deepEqual(store.draft(d.id), d)
+  assert.doesNotThrow(() => validate(target))
+  assert.throws(() => validate({ ...target, accountId: other }), /Replies are disabled/)
+  assert.throws(
+    () => validate({ ...target, replyTo: '5679', replyPreview: undefined }),
+    /Replies are disabled/,
+  )
+  const preview = await (await request('/api/reply-preview', body)).json()
+  assert.equal(preview.preview.text, 'Original from API')
+  assert.ok(
+    !Buffer.from(store.get('SELECT preview FROM replyChecks').preview).includes('Original from API'),
+  )
+  const second = store.create({ targets: [{ ...target, accountId: other }] })
+  assert.deepEqual(
+    await (await request(path, { ...body, draftId: second.id, accountId: other })).json(),
+    { eligible: false },
+  )
+  assert.throws(() => validate({ ...target, accountId: other }), /Replies are disabled/)
+  assert.throws(
+    () => store.change(d.id, d.version, 'approve', new Date(Date.now() + 60000).toISOString()),
+    /immediate approval/,
+  )
+  assert.equal(store.change(d.id, d.version, 'approve', 'now').status, 'scheduled')
+  const pending = store.create({ targets: [{ ...target, replyPreview: undefined, replyTo: '7777' }] })
+  const manual = store.handoff(pending.id, pending.version)
+  assert.deepEqual(
+    await (
+      await request(path, { ...body, id: '7777', version: manual.version, draftId: manual.id })
+    ).json(),
+    { eligible: true },
+  )
+  assert.deepEqual(store.draft(manual.id), manual)
+  assert.throws(() => store.change(manual.id, manual.version, 'approve', 'now'), { status: 409 })
+  store.run('UPDATE replyChecks SET expires=0')
+  assert.throws(() => validate(target), /Replies are disabled/)
+})

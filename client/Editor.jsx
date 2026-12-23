@@ -27,7 +27,19 @@ import {
   UserRound,
 } from 'lucide-react'
 import parseTweet from 'twitter-text/dist/esm/parseTweet'
-import { acct, Avatar, Mark, AutoText, icon, hasVideo, PostMedia, Preview, Reference, fmt } from './kit'
+import {
+  canReply,
+  acct,
+  Avatar,
+  Mark,
+  AutoText,
+  icon,
+  hasVideo,
+  PostMedia,
+  Preview,
+  Reference,
+  fmt,
+} from './kit'
 
 export function Editor({
   state,
@@ -52,7 +64,7 @@ export function Editor({
     draft = d.status === 'draft'
   const browser = state.live && x && d.targets.length === 1
   const browserOnly = browser && a.method === 'browser'
-  const manualReply = browser && t.replyTo && (browserOnly || !state.replies)
+  const manualReply = browser && t.replyTo && (browserOnly || !canReply(state, t))
   const apiProfile =
     browserOnly &&
     state.accounts.find(
@@ -101,12 +113,13 @@ export function Editor({
           <div className="grow" />
           {draft && (
             <>
-              {!browserOnly && !manualReply && (
-                <button className="btn secondary" onClick={() => open('schedule')}>
-                  <CalendarClock size={16} />
-                  Schedule
-                </button>
-              )}
+              {!browserOnly &&
+                !d.targets.some((target) => state.live && target.replyTo && !state.replies) && (
+                  <button className="btn secondary" onClick={() => open('schedule')}>
+                    <CalendarClock size={16} />
+                    Schedule
+                  </button>
+                )}
               <button
                 className="btn primary"
                 onClick={() => open(browserOnly || manualReply ? 'handoff' : 'review')}
@@ -199,7 +212,7 @@ export function Editor({
           </div>
         </div>
         <div className="paper">
-          <div className="manuscript">
+          <div className={t.replyTo ? 'manuscript replySheet' : 'manuscript'}>
             {d.status === 'trashed' && (
               <div className="note warn trashNotice">
                 <span>Deletes {fmt(d.purgeAt, state.zone, 'MMM d, yyyy · h:mm a ZZZZ')}</span>
@@ -300,7 +313,17 @@ export function Editor({
                 <ArrowRight size={14} />
               </button>
             )}
-            {t.replyTo && <Reference t={t} draftId={d.id} live={state.live} connected />}
+            {t.replyTo && (
+              <Reference
+                t={t}
+                draftId={d.id}
+                state={state}
+                edit={draft ? () => open('reference') : undefined}
+                check={
+                  draft && state.replyChecks && a.method === 'api' ? () => open('checkReply') : undefined
+                }
+              />
+            )}
             {t.posts.map((p, i) => {
               const count = x ? parseTweet(p.text).weightedLength : p.text.length,
                 max = x ? 280 : 3000

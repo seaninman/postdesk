@@ -308,3 +308,25 @@ test('live HTTP owner boundary, same-origin checks and one-use OAuth state', asy
     server.close()
   }
 })
+
+test('concurrent owner and delivery requests rotate an expiring OAuth grant only once', async (t) => {
+  const store = new Store({ live: true })
+  t.after(() => store.db.close())
+  const id = store.connect(
+    'x',
+    { id: '1001', handle: '@test', name: 'Test' },
+    { accessToken: 'old', expiresAt: 0 },
+  )
+  const account = store.get('SELECT * FROM accounts WHERE id=?', id)
+  let rotations = 0
+  const providers = {
+    refresh: async () => ({ accessToken: 'next' + ++rotations, expiresAt: Date.now() + 3600000 }),
+  }
+  const calls = await Promise.all([
+    store.tokensFor(account, providers),
+    store.tokensFor(account, providers),
+  ])
+  assert.deepEqual(calls[0], calls[1])
+  assert.deepEqual(await store.tokensFor(account, providers), calls[0])
+  assert.equal(rotations, 1)
+})

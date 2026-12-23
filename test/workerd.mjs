@@ -244,3 +244,56 @@ test('workerd loads public reply context without passing the owner session or dr
     })
   assert.equal(count, 1)
 })
+
+test('paid check survives eviction and only explicit owner approval sends an eligible reply', async (t) => {
+  const writes = []
+  let reads = 0
+  const { start, request, login } = fixture(t, async (req) => {
+    const path = new URL(req.url).pathname
+    if (path === '/2/oauth2/token') return Response.json({ access_token: random(), expires_in: 7200 })
+    if (path === '/2/users/me')
+      return Response.json({ data: { id: '894', name: 'Writer', username: 'writer' } })
+    if (path === '/2/tweets/1234') {
+      reads++
+      return Response.json({
+        data: {
+          id: '1234',
+          author_id: '654',
+          text: 'Question for @writer',
+          entities: { mentions: [{ id: '894' }] },
+        },
+        includes: { users: [{ id: '654', name: 'Parent', username: 'parent', protected: false }] },
+      })
+    }
+    if (path === '/2/tweets') {
+      writes.push(await req.json())
+      return Response.json({ data: { id: '54321' } })
+    }
+    return new Response(null, { status: 403 })
+  })
+  const settings = { X_REPLY_CHECKS: 'true' }
+  await start(settings)
+  await login()
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const { link } = await request('/api/connect', { platform: 'x' })
+  const state = new URL(link).searchParams.get('state')
+  await request('/oauth/x/callback?code=fixture&state=' + state, null, 303)
+  await request('/api/delivery', { enabled: true })
+  const { id, version } = await request('/api/create', {
+    data: { targets: [{ accountId: 1, replyTo: '1234', posts: [{ text: 'Answer' }] }] },
+  })
+  const approve = { id, version, action: 'approve', at: 'now' }
+  await request('/api/change', approve, 422)
+  const check = { id: '1234', draftId: id, version, accountId: 1, confirmPaid: true }
+  assert.deepEqual(await request('/api/check-reply', check), { eligible: true })
+  await start(settings)
+  assert.deepEqual(await request('/api/check-reply', check), { eligible: true })
+  assert.equal((await request('/api/reply-preview', check)).preview.text, 'Question for @writer')
+  assert.equal(reads, 1)
+  assert.equal(writes.length, 0)
+  await request('/api/change', approve)
+  for (let i = 0; i < 60 && !writes.length; i++) await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].text, 'Answer')
+  assert.deepEqual(writes[0].reply, { in_reply_to_tweet_id: '1234' })
+})

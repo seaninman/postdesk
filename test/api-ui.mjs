@@ -27,7 +27,22 @@ let activeHandle = 'wrong_account'
 const photo = await sharp({ create: { width: 50, height: 50, channels: 3, background: 'red' } })
   .webp()
   .toBuffer()
+let checks = 0
 const providers = {
+  checkReply: async ({ id }) => {
+    checks++
+    return {
+      eligible: true,
+      preview: {
+        id,
+        handle: '@author',
+        name: 'Author',
+        text: 'What is working for your team? We just released our new design and would love your feedback.\n\nWhat would you change?',
+        profile_image_url: 'https://pbs.twimg.com/profile_images/22/profile.jpg',
+        media: [{ url: 'https://pbs.twimg.com/media/sample.jpg', alt: 'Design sample' }],
+      },
+    }
+  },
   configured: (p) => p === 'x',
   authorize: ({ redirectUri, state }) =>
     redirectUri + '?state=' + encodeURIComponent(state) + '&code=fixture',
@@ -40,7 +55,14 @@ const providers = {
     return { id: '345678', url: 'https://x.com/i/status/345678' }
   },
 }
-const { server } = createApp({ origin, store, providers, ownerPassword, folder })
+const { server } = createApp({
+  origin,
+  store,
+  providers,
+  ownerPassword,
+  folder,
+  env: { X_REPLY_CHECKS: 'true' },
+})
 server.listen(port, '127.0.0.1')
 await once(server, 'listening')
 let browser
@@ -192,7 +214,11 @@ try {
   })
   let lookups = 0
   await page.route(origin + '/api/reply-preview', (r) => {
-    assert.deepEqual(r.request().postDataJSON(), { draftId: draft.id, id })
+    assert.deepEqual(r.request().postDataJSON(), {
+      draftId: draft.id,
+      id,
+      accountId: draft.targets[0].accountId,
+    })
     return r.fulfill({
       json: {
         preview:
@@ -212,6 +238,39 @@ try {
   await page.getByRole('button', { name: 'Reply on X', exact: true }).waitFor()
   assert.ok(await original.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
   console.log('Passed public reply fallback, retry and mobile layout for an API account')
+  await click('Hide sidebar')
+  await click('Close preview')
+  await click('Check reply')
+  await dialog.getByText(/One paid X API request/).waitFor()
+  assert.equal(checks, 0)
+  await page.unroute(origin + '/api/reply-preview')
+  await page.route('https://pbs.twimg.com/**', (r) =>
+    r.fulfill({ body: photo, contentType: 'image/webp' }),
+  )
+  await click('Use X credits and check')
+  await original.getByAltText('Design sample').waitFor()
+  await original.locator('img').evaluateAll((els) => Promise.all(els.map((img) => img.decode())))
+  assert.equal(await original.locator('img').count(), 2)
+  assert.equal(checks, 1)
+  assert.ok(await original.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await page.setViewportSize({ width: 1320, height: 920 })
+  await button('Review & publish').waitFor()
+  assert.equal(await button('Schedule').count(), 0)
+  assert.equal((await original.boundingBox()).width, 568)
+  await click('Edit link')
+  assert.equal(await dialog.getByLabel('Original post URL').inputValue(), 'https://x.com/i/status/' + id)
+  await dialog.getByLabel('Original post URL').fill('https://x.com/another/status/9999')
+  await page.route(origin + '/api/reply-preview', (r) => r.fulfill({ json: { preview: null } }))
+  await click('Save options')
+  await button('Reply on X').waitFor()
+  assert.equal(await original.locator('img').count(), 0)
+  assert.equal(
+    await original.locator('.originalMeta').getAttribute('href'),
+    'https://x.com/i/status/9999',
+  )
+  assert.equal(checks, 1)
+  assert.equal(sends.length, 1)
+  console.log('Passed payment confirmation, checked reply, attachments and clearing a changed target')
   assert.deepEqual(errors, [])
   console.log(
     'Passed wrong-account protection, OAuth profile selection, delivery opt-in, MP4 preview and simulated API publishing',

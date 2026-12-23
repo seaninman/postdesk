@@ -489,3 +489,61 @@ test('X OAuth retrieves the photo in the existing lookup, without sending OAuth 
   assert.equal((await other.exchange({ ...oauth, platform: 'x' })).identity.photo, undefined)
   assert.equal(other.calls.length, 2)
 })
+
+test('X reply checks use exact provider IDs, only public originals and only their attachments', async () => {
+  const user = {
+    id: '25',
+    name: 'Source',
+    username: 'source',
+    profile_image_url: 'https://pbs.twimg.com/profile_images/25/image_normal.jpg',
+    protected: false,
+  }
+  const media = [
+    { media_key: 'p', type: 'photo', url: 'https://pbs.twimg.com/media/p.jpg' },
+    {
+      media_key: 'v',
+      type: 'video',
+      preview_image_url: 'https://pbs.twimg.com/ext_tw_video_thumb/123/pu/img/abc.jpg',
+    },
+    { media_key: 'other', url: 'https://bad.example/p.jpeg', type: 'photo' },
+  ]
+  const data = {
+    id: '765',
+    author_id: '25',
+    text: '@example on X',
+    attachments: { media_keys: ['p', 'v', 'other'] },
+    entities: { mentions: [{ id: '123' }] },
+    referenced_tweets: [{ type: 'quoted', id: '456' }],
+  }
+  const includes = { users: [user], media, tweets: [{ id: '456', author_id: '999' }] }
+  const api = mock([
+    Response.json({ data, includes }),
+    Response.json({ data, includes }),
+    Response.json({
+      data: { ...data, referenced_tweets: [{ type: 'replied_to', id: '456' }] },
+      includes,
+    }),
+    Response.json({ data, includes: { ...includes, users: [{ ...user, protected: true }] } }),
+    Response.json({ data: { ...data, id: '333' }, includes }),
+    new Response(null, { status: 403 }),
+  ])
+  const read = (remote = '999') => api.checkReply({ id: '765', remote, tokens: fresh })
+  const result = await read('123')
+  assert.equal(result.eligible, true)
+  assert.equal(result.preview.profile_image_url, user.profile_image_url)
+  assert.deepEqual(
+    result.preview.media.map((m) => m.url),
+    [media[0].url, media[1].preview_image_url],
+  )
+  assert.ok(result.preview.media[1].video)
+  assert.equal((await read()).eligible, true)
+  assert.equal((await read()).eligible, false)
+  assert.equal(await read(), null)
+  assert.equal(await read(), null)
+  await assert.rejects(read(), /403/)
+  assert.equal(api.calls.length, 6)
+  const url = new URL(api.calls[0].url)
+  assert.equal(url.origin + url.pathname, 'https://api.x.com/2/tweets/765')
+  assert.ok(url.searchParams.get('expansions').includes('attachments.media_keys'))
+  assert.ok(!api.calls[0].body)
+})

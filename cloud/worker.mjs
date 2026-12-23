@@ -75,6 +75,8 @@ export class Workspace extends DurableObject {
       ).time
       if (due) times.push(Date.parse(due))
     }
+    const expiry = this.store.get('SELECT min(expires) AS time FROM replyChecks').time
+    if (expiry) times.push(expiry)
     const trash = this.store.get("SELECT min(updatedAt) AS time FROM drafts WHERE status='trashed'").time
     if (trash) times.push(Date.parse(trash) + 30 * 86400000)
     if (this.store.get('SELECT 1 FROM pendingRemoval LIMIT 1')) times.push(Date.now() + 60000)

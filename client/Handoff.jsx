@@ -199,7 +199,7 @@ export function Handoff({ state, d, close, change, onFreeze }) {
             {t.madeWithAi && <p>Set the AI disclosure on X.</p>}
           </div>
         )}
-        <Reference t={t} draftId={d.id} live={state.live} />
+        <Reference t={t} draftId={d.id} state={state} />
         {t.posts.map((post, i) => (
           <div key={i} className="manualpost">
             <div className="row">

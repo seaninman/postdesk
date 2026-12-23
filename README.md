@@ -44,9 +44,11 @@ For a separate sandbox with fictional accounts, run `npm run demo` instead of `n
 
 ## Review a reply
 
-Open an agent's reply draft, or choose **Reply, quote or add disclosures → Reply** and paste the original X link. Postdesk shows the original above your reply when available. Check **View on X** if context is missing or marked unverified.
+Open an agent's reply draft, or choose **Reply, quote or add disclosures → Reply** and paste the original X link. Postdesk shows the original above your reply when available. Click the author to view the source on X. Use **Edit link** to change the original without rewriting your reply.
 
-With a single X destination and API replies disabled, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Paste your new reply link back into Postdesk to confirm. See [preview privacy and reply limits](docs/providers.md#reply-previews).
+If the operator has [enabled paid checks](docs/providers.md#reply-previews), select **Check reply** and confirm the X credit use. A checked post can show profile photos and media. Use **Review & publish** for an eligible mention or quote. X can still decline delivery.
+
+For a single X destination without confirmed API eligibility, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Paste your new reply link back into Postdesk to confirm. See [preview privacy and reply limits](docs/providers.md#reply-previews).
 
 ## Publish manually in the browser
 

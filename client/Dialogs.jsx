@@ -1,7 +1,20 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
-import { api, acct, Avatar, Mark, fmt, label, Modal, hasVideo, PostMedia, Reference, empty } from './kit'
+import {
+  canReply,
+  api,
+  acct,
+  Avatar,
+  Mark,
+  fmt,
+  label,
+  Modal,
+  hasVideo,
+  PostMedia,
+  Reference,
+  empty,
+} from './kit'
 import { DeliveryChoice } from './Handoff'
 // Consumer keys commonly have this shape. X may change formats, so allow
 // an explicit override and never treat a length check as proof of validity.
@@ -25,6 +38,7 @@ const titles = {
   tags: 'Edit tags',
   remove: 'Remove post?',
   reference: 'Post options',
+  checkReply: 'Check this reply on X?',
   slots: 'Posting times',
   settings: 'Workspace settings',
   history: 'Draft activity',
@@ -296,7 +310,7 @@ export function Dialogs({
     </div>
   )
   const restricted = d?.targets.some(
-    (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !state.replies)),
+    (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !canReply(state, t))),
   )
   if (kind === 'video') return <VideoDialog close={close} attach={attach} />
   return (
@@ -882,6 +896,35 @@ export function Dialogs({
           )}
         </>
       )}
+      {kind === 'checkReply' && t?.replyTo && (
+        <>
+          <p>
+            Look up the original post, author and attachments for{' '}
+            <strong>{acct(state, t.accountId).handle}</strong>. Postdesk can offer direct publishing if X
+            shows a mention or quote of this account. X makes the final decision.
+          </p>
+          <p>
+            One paid X API request costs about $0.015 for the post and author, plus referenced posts and
+            any other billed resources. Results are cached for 24 hours. This sends no reply.
+          </p>
+          {action('Use X credits and check', async () => {
+            const result = await api('/api/check-reply', {
+              id: t.replyTo,
+              draftId: d.id,
+              accountId: t.accountId,
+              version: d.version,
+              confirmPaid: true,
+            })
+            await reload()
+            close()
+            notify(
+              result.eligible
+                ? 'Mention or quote found. Review before publishing.'
+                : 'No verified mention or quote. Reply on X instead.',
+            )
+          })}
+        </>
+      )}
       {kind === 'reference' && (
         <form
           onSubmit={(e) => {
@@ -933,7 +976,8 @@ export function Dialogs({
           {type === 'quoteId' && <small>Live quote posts require X Enterprise access.</small>}
           {type === 'replyTo' && (
             <small>
-              X restricts replies. Automated AI reply bots need prior written approval from X.
+              X limits self-service API replies to mentions or quotes of your account. You can also finish
+              a reply on X.
             </small>
           )}
           <label className="check">
@@ -1025,7 +1069,7 @@ export function Dialogs({
                   <Avatar a={ac} size={32} badge />
                   <strong>{ac.handle}</strong> · {ac.platform === 'x' ? 'X' : 'LinkedIn'}
                 </div>
-                <Reference t={tg} draftId={d.id} live={state.live} />
+                <Reference t={tg} draftId={d.id} state={state} />
                 {tg.posts.map((p, i) => (
                   <div key={i} className="reviewpost">
                     <small>

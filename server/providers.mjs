@@ -1,3 +1,4 @@
+import { checkedReply } from './reply-preview.mjs'
 import { xPhoto } from './photos.mjs'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -193,6 +194,19 @@ export function createProviders({
     return result
   }
 
+  async function checkReply({ id, remote, tokens }) {
+    validate(typeof id === 'string' && X_ID.test(id), 'Invalid reply target.')
+    const params = new URLSearchParams({
+      expansions: 'author_id,attachments.media_keys,referenced_tweets.id',
+      'tweet.fields': 'author_id,created_at,entities,referenced_tweets,attachments,note_tweet',
+      'user.fields': 'username,name,protected,profile_image_url',
+      'media.fields': 'media_key,type,url,preview_image_url,alt_text',
+    })
+    const data = await request('Reply check', X + '/tweets/' + id + '?' + params, {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+    return checkedReply(data, id, remote)
+  }
   async function xUser(tokens) {
     const profile = await request('Account lookup', X + '/users/me?user.fields=profile_image_url', {
       headers: { Authorization: 'Bearer ' + tokens.accessToken },
@@ -472,5 +486,5 @@ export function createProviders({
     return { id, url: 'https://www.linkedin.com/feed/update/' + id + '/' }
   }
 
-  return { configured, authorize, exchange, refresh, publish, xUser }
+  return { configured, authorize, exchange, refresh, publish, xUser, checkReply }
 }

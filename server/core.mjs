@@ -65,11 +65,13 @@ export class WorkspaceStore {
     this.key = key
     this.quotes = quotes
     this.replies = replies
+    this.refreshes = new Map()
     this.zone = zone
     check(DateTime.now().setZone(zone).isValid, 'Invalid time zone')
     this.db = db
     const fresh = !this.get("SELECT 1 FROM sqlite_master WHERE type='table' AND name='config'")
     this.db.exec(`
+   CREATE TABLE IF NOT EXISTS replyChecks(account INTEGER,post TEXT,expires INTEGER,eligible INTEGER,preview BLOB,PRIMARY KEY(account,post));
    CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,platform TEXT,remote TEXT,name TEXT,handle TEXT,secret BLOB,slots TEXT DEFAULT '["09:00","15:00"]',UNIQUE(platform,remote));
    CREATE TABLE IF NOT EXISTS accountPhotos(account INTEGER PRIMARY KEY REFERENCES accounts(id),revision TEXT NOT NULL,bytes BLOB NOT NULL);
@@ -331,6 +333,56 @@ export class WorkspaceStore {
     )
     return d
   }
+  // Publishing and a simultaneous owner lookup share one rotating refresh token.
+  async tokensFor(a, providers, buffer = 120000) {
+    const context = a.platform + ':' + a.remote
+    const current = this.get('SELECT secret FROM accounts WHERE id=?', a.id)
+    const tokens = unseal(this.key, current.secret, context)
+    if (!this.live || !(tokens.expiresAt < Date.now() + buffer)) return tokens
+    if (this.refreshes.has(a.id)) return this.refreshes.get(a.id)
+    const refresh = async () => {
+      const fresh = await providers.refresh({ platform: a.platform, tokens })
+      check(
+        this.run(
+          'UPDATE accounts SET secret=? WHERE id=? AND secret=?',
+          seal(this.key, fresh, context),
+          a.id,
+          current.secret,
+        ).changes,
+        'Account changed. Review before resuming.',
+        409,
+      )
+      return fresh
+    }
+    const task = refresh().finally(() => this.refreshes.delete(a.id))
+    this.refreshes.set(a.id, task)
+    return task
+  }
+  replyCheck(account, id) {
+    if (!this.checksEnabled) return null
+    const row = this.get(
+      'SELECT * FROM replyChecks WHERE account=? AND post=? AND expires>?',
+      account,
+      id,
+      Date.now(),
+    )
+    return (
+      row && {
+        eligible: Boolean(row.eligible),
+        preview: unseal(this.key, row.preview, 'check:' + account + ':' + id),
+      }
+    )
+  }
+  cacheReply(account, id, { eligible, preview }) {
+    this.run(
+      'INSERT OR REPLACE INTO replyChecks VALUES(?,?,?,?,?)',
+      account,
+      id,
+      Date.now() + 86400000,
+      Number(eligible),
+      seal(this.key, preview, 'check:' + account + ':' + id),
+    )
+  }
   validate(data, agent, delivery = null) {
     const result = schema.safeParse(data)
     check(result.success, 'Check the draft title, destinations, posts, attachments and tags')
@@ -357,7 +409,10 @@ export class WorkspaceStore {
           'LinkedIn accepts one standalone post',
         )
       if (delivery === 'api' && this.live) {
-        check(!t.replyTo || this.replies, 'Replies are disabled. Check X eligibility and approval first.')
+        check(
+          !t.replyTo || this.replies || this.replyCheck(t.accountId, t.replyTo)?.eligible,
+          'Replies are disabled. Check X eligibility and approval first.',
+        )
         check(!t.quoteId || this.quotes, 'Quote posts require X Enterprise access.')
       }
       for (const p of t.posts) {
@@ -535,6 +590,10 @@ export class WorkspaceStore {
         return this.event(this.draft(id), 'manually confirmed on X')
       }
       if (action === 'approve') {
+        check(
+          !this.live || this.replies || at === 'now' || !d.targets.some((t) => t.replyTo),
+          'Checked replies require immediate approval.',
+        )
         this.validate({ title: d.title, tags: d.tags, targets: d.targets, planAt: d.planAt }, null, 'api')
         check(
           at === 'now' ||
@@ -648,9 +707,7 @@ export function worker(store, providers, isPaused = () => false) {
         const a = store.get('SELECT * FROM accounts WHERE id=?', t.accountId)
         const platform = a.platform,
           identity = { id: a.remote, name: a.name, handle: a.handle }
-        const context = platform + ':' + a.remote
-        let tokens = unseal(store.key, a.secret, context),
-          replyTo = t.replyTo
+        let replyTo = t.replyTo
         for (const [index, post] of t.posts.entries()) {
           const existing = receipts.find((r) => r.accountId === a.id && r.index === index)
           if (existing) {
@@ -660,20 +717,7 @@ export function worker(store, providers, isPaused = () => false) {
           const video =
             post.mediaIds.length === 1 &&
             store.get('SELECT mime FROM media WHERE id=?', post.mediaIds[0]).mime === 'video/mp4'
-          if (store.live && tokens.expiresAt < Date.now() + (video ? 600000 : 120000)) {
-            tokens = await providers.refresh({ platform, tokens })
-            check(
-              store.run(
-                'UPDATE accounts SET secret=? WHERE id=? AND secret=?',
-                seal(store.key, tokens, context),
-                a.id,
-                a.secret,
-              ).changes,
-              'Account changed. Review before resuming.',
-              409,
-            )
-            a.secret = store.get('SELECT secret FROM accounts WHERE id=?', a.id).secret
-          }
+          const tokens = await store.tokensFor(a, providers, video ? 600000 : 120000)
           const images = store.live ? await Promise.all(post.mediaIds.map((id) => store.image(id))) : []
           awaitingPost = true
           const result = store.live

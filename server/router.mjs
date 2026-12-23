@@ -10,7 +10,7 @@ export const securityHeaders = {
   'X-Content-Type-Options': 'nosniff',
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data: blob: https://pbs.twimg.com/profile_images/; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: blob: https://pbs.twimg.com/profile_images/ https://pbs.twimg.com/media/ https://pbs.twimg.com/ext_tw_video_thumb/ https://pbs.twimg.com/amplify_video_thumb/ https://pbs.twimg.com/tweet_video_thumb/; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
 
 export function createRouter({
@@ -30,6 +30,8 @@ export function createRouter({
   immediate = true,
 }) {
   const publicReply = publicReplies()
+  const checking = new Set()
+  store.checksEnabled = store.live && env?.X_REPLY_CHECKS === 'true'
   const secure = new URL(origin).protocol === 'https:'
   const { providers, saveX } = workspaceProviders(store, env, customProviders)
   const deliveryLocked = pauseOverride !== undefined
@@ -152,14 +154,70 @@ export function createRouter({
         }),
       )
     }
+    if (path === '/api/check-reply' && !read) {
+      check(store.checksEnabled, 'Reply checks disabled', 403)
+      const { draftId, id, accountId, version } = body
+      check(
+        Number.isSafeInteger(draftId) &&
+          Number.isSafeInteger(accountId) &&
+          typeof id === 'string' &&
+          body.confirmPaid === true,
+        'Confirm the X lookup first',
+      )
+      const verify = () => {
+        recheck()
+        const d = store.draft(draftId)
+        check(
+          d.version === version &&
+            ['draft', 'manual'].includes(d.status) &&
+            d.targets.some((t) => t.accountId === accountId && t.replyTo === id),
+          'Reply changed. Review the current draft.',
+          409,
+        )
+      }
+      verify()
+      const a = store.get(
+        "SELECT * FROM accounts WHERE id=? AND method='api' AND platform='x'",
+        accountId,
+      )
+      check(a, 'Connect the X account first.')
+      const cached = store.replyCheck(accountId, id)
+      if (cached) return send({ eligible: cached.eligible })
+      const key = accountId + ':' + id
+      check(!checking.has(key), 'Already checking this post', 409)
+      limit('check-reply', 12)
+      checking.add(key)
+      try {
+        const tokens = await store.tokensFor(a, providers)
+        verify()
+        const result = await providers.checkReply({ id, remote: a.remote, tokens })
+        verify()
+        check(result?.preview?.id === id, 'No public post returned. Use Reply on X.')
+        store.cacheReply(accountId, id, result)
+        return send({ eligible: result.eligible })
+      } catch (err) {
+        if (err.uncertain === false) check(false, err.message, 422)
+        throw err
+      } finally {
+        checking.delete(key)
+      }
+    }
     if (path === '/api/reply-preview' && !read) {
       check(
         live && Number.isSafeInteger(body.draftId) && typeof body.id === 'string',
         'Invalid reference',
         404,
       )
-      const linked = () => store.draft(body.draftId).targets.some((t) => t.replyTo === body.id)
-      check(linked(), 'Reply target changed', 409)
+      const linked = () =>
+        store
+          .draft(body.draftId)
+          .targets.find(
+            (t) => t.replyTo === body.id && (!body.accountId || t.accountId === body.accountId),
+          )
+      const target = linked()
+      check(target, 'Reply target changed', 409)
+      const cached = store.replyCheck(target.accountId, body.id)
+      if (cached) return send({ preview: cached.preview })
       limit('reply-preview', 90)
       const preview = await publicReply(body.id)
       recheck()
@@ -235,6 +293,13 @@ export function createRouter({
           ]),
         ),
         replies: store.replies,
+        replyChecks: store.checksEnabled
+          ? Object.fromEntries(
+              store
+                .all('SELECT account,post,eligible FROM replyChecks WHERE expires>?', Date.now())
+                .map((r) => [r.account + ':' + r.post, Boolean(r.eligible)]),
+            )
+          : null,
         quotes: store.quotes,
       })
     if (media && read) return serveMedia(Number(media[1]), req.raw)
@@ -354,6 +419,7 @@ export function createRouter({
   const cleanup = () => {
     try {
       store.purgeExpired()
+      store.run('DELETE FROM replyChecks WHERE expires<=?', Date.now())
     } catch {
       console.error('Trash cleanup failed. Check workspace storage before the next sweep.')
     }
