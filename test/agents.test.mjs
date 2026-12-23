@@ -287,9 +287,10 @@ test('SDK client calls scoped MCP tools through REST and never receives raw HTTP
     await server.close()
   })
   const tools = (await client.listTools()).tools
-  assert.equal(tools.length, 7)
+  assert.equal(tools.length, 8)
+  assert.ok(tools.find((t) => t.name === 'publish_x_post').annotations.openWorldHint)
   assert.equal(
-    tools.some((t) => /publish|approve|schedule|delete/.test(t.name)),
+    tools.some((t) => /approve|schedule|delete/.test(t.name)),
     false,
   )
   const args = { ...draft, social_set_id: 1, idempotency_key: 'test-01' }
@@ -306,6 +307,12 @@ test('SDK client calls scoped MCP tools through REST and never receives raw HTTP
   })
   assert.equal(bad.isError, true)
   assert.equal(calls.length, 1)
+  await client.callTool({
+    name: 'publish_x_post',
+    arguments: { social_set_id: 1, idempotency_key: 'post-02', text: 'Example' },
+  })
+  assert.equal(JSON.parse(calls.at(-1).opts.body).publish_at, 'now')
+  assert.equal(calls.at(-1).opts.headers['Idempotency-Key'], 'post-02')
   const blocked = await client.callTool({
     name: 'get_queue',
     arguments: { social_set_id: 1 },

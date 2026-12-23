@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { localMinute } from '../server/calendar.mjs'
+import { AgentPublishing } from './AgentPublishing'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
 import {
   canReply,
@@ -22,6 +23,7 @@ import { DeliveryChoice } from './Handoff'
 // an explicit override and never treat a length check as proof of validity.
 const resemblesConsumerKey = (v) => /^[A-Za-z0-9]{25}$/.test(v || '')
 const titles = {
+  agentPublishing: 'Agent publishing',
   scope: 'Switch account',
   trash: 'Move draft to Trash?',
   purge: 'Delete draft permanently?',
@@ -681,8 +683,8 @@ export function Dialogs({
           ) : state.paused ? (
             <>
               <p>
-                Enable direct publishing and scheduling for connected profiles in this workspace. You must
-                approve each post. X charges for API use.
+                Enable direct publishing and scheduling for connected profiles in this workspace. Agents
+                with auto-publish permissions can send posts without review. X charges for API use.
               </p>
               <p>
                 Check your provider spending limits first. You can pause future delivery here at any time.
@@ -710,11 +712,14 @@ export function Dialogs({
           )}
         </>
       )}
+      {kind === 'agentPublishing' && (
+        <AgentPublishing agent={value} {...{ state, action, busy, run, reload, open, notify }} />
+      )}
       {kind === 'agents' && (
         <>
           <p>
-            Give each writer its own key and choose which accounts it can draft for. Scheduling and
-            publishing require your approval.
+            Keys start with draft access. Open Publishing to allow automatic posts for specific X API
+            accounts.
           </p>
           {state.agents.map((agent) => (
             <div className="accountrow" key={agent.id}>
@@ -722,7 +727,20 @@ export function Dialogs({
               <div className="grow">
                 <strong>{agent.name}</strong>
                 <small>{agent.accountIds.map((id) => acct(state, id).handle).join(', ')}</small>
+                {Object.keys(agent.autoPublish || {}).length > 0 && (
+                  <small className="blue">
+                    Auto-publish ·{' '}
+                    {Object.keys(agent.autoPublish)
+                      .map((id) => acct(state, Number(id)).handle)
+                      .join(', ')}
+                  </small>
+                )}
               </div>
+              {state.live && (
+                <button className="btn" onClick={() => open('agentPublishing', agent)}>
+                  Publishing
+                </button>
+              )}
               <button className="red" onClick={() => open('revoke', agent)}>
                 Revoke
               </button>
@@ -837,8 +855,9 @@ export function Dialogs({
       {kind === 'revoke' && (
         <>
           <p>
-            Stop new requests from {value.name}. Existing drafts and approved schedules will remain.
-            Reconnecting requires a new key.
+            Stop new requests from {value.name}. Pending automatic posts will return to Drafts.
+            Owner-approved schedules remain. A send in progress can finish. Reconnecting requires a new
+            key.
           </p>
           {action('Revoke access', async () => {
             await api('/api/revoke', { id: value.id })

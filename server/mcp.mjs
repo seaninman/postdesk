@@ -34,12 +34,12 @@ export function apiOrigin(raw = 'http://127.0.0.1:4317') {
 const failures = {
   400: 'Check the request body.',
   401: 'Check the agent key or ask the owner about revocation.',
-  403: 'Check account grants and attachment ownership. Agents cannot publish.',
+  403: 'Check account permissions and attachment ownership. Automatic publishing is off by default.',
   404: 'Draft or account unavailable.',
   409: 'Check the current version, status, and idempotency key before retrying.',
   413: 'Reduce the request size.',
   422: 'Check the post fields, dates, disclosures, and destination IDs.',
-  429: 'Too many requests. Try again later.',
+  429: 'Request or 24-hour publishing limit reached. Check with the owner.',
 }
 
 function result(text, isError = false) {
@@ -92,8 +92,8 @@ export function makeMcp({ token, origin, access, fetchImpl = fetch }) {
         inputSchema: z.strictObject(fields),
         annotations: {
           readOnlyHint: readOnly,
-          destructiveHint: false,
-          openWorldHint: false,
+          destructiveHint: name === 'publish_x_post',
+          openWorldHint: name === 'publish_x_post',
         },
       },
       run,
@@ -137,6 +137,25 @@ export function makeMcp({ token, origin, access, fetchImpl = fetch }) {
         method: 'POST',
         key: idempotency_key,
         body,
+      }),
+  )
+  tool(
+    'publish_x_post',
+    'Publish one original X post immediately without review. This spends X credits. Use only for a permitted account with auto_publish enabled. Reuse the same key for retries. Check get_draft for delivery.',
+    {
+      social_set_id: id,
+      idempotency_key: keySchema,
+      text: z.string().max(10000),
+      media_ids: z.array(id).max(4).optional(),
+      paid_partnership: z.boolean().optional(),
+      made_with_ai: z.boolean().optional(),
+    },
+    false,
+    ({ social_set_id, idempotency_key, ...post }) =>
+      request(list(social_set_id), {
+        method: 'POST',
+        key: idempotency_key,
+        body: { publish_at: 'now', platforms: { x: { posts: [post] } } },
       }),
   )
   tool(

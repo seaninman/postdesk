@@ -1,3 +1,4 @@
+import { submitPost } from './auto-publish.mjs'
 import { replyPreview } from './reply-preview.mjs'
 import { z } from 'zod'
 
@@ -127,7 +128,10 @@ function readTargets(input, primary, accounts) {
 
 function changes(body, primary, accounts, previous) {
   if (body && Object.hasOwn(body, 'publish_at'))
-    fail(403, 'Only the owner can schedule or publish. Use plan_at to suggest a time.')
+    fail(
+      403,
+      'Use plan_at to suggest a time. Auto-publish requires a separate account permission and a new post.',
+    )
   const result = (previous ? patchSchema : createSchema).safeParse(body)
   if (!result.success) {
     const path = result.error.issues[0]?.path.join('.')
@@ -260,7 +264,7 @@ function summary({ id, name, handle, platform, method }) {
 
 // Authentication happens in the HTTP layer. Keep every projection scoped and
 // explicit. Never serialize the raw account, draft, or provider record here.
-export async function routeAgent({ method, url, body, agent, store, idempotencyKey }) {
+export async function routeAgent({ method, url, body, agent, store, idempotencyKey, paused = true }) {
   if (!agent || !Array.isArray(agent.accountIds)) fail(401, 'Agent authentication required.')
   const route = /^\/v2\/social-sets(?:\/([1-9]\d*)(?:\/(queue|drafts)(?:\/([1-9]\d*))?)?)?\/?$/.exec(
     url.pathname,
@@ -272,16 +276,20 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
       .filter((a) => agent.accountIds.includes(a.id))
       .map((a) => [a.id, a]),
   )
+  const describe = (account) => {
+    const cap = agent.autoPublish?.[account.id]
+    return { ...summary(account), ...(cap && { auto_publish: { limit_per_24h: cap, paused } }) }
+  }
   if (!route[1]) {
     if (method !== 'GET') fail(405, 'Account list is read-only.')
-    return page(url, [...accounts.values()], summary)
+    return page(url, [...accounts.values()], describe)
   }
   const accountId = Number(route[1])
   const primary = accounts.get(accountId)
   if (!primary) fail(403, 'Account unavailable for this grant.')
   if (!route[2]) {
     if (method !== 'GET') fail(405, 'Account settings are owner-only.')
-    return summary(primary)
+    return describe(primary)
   }
   const entries = () =>
     store
@@ -309,6 +317,11 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
     if (method === 'POST') {
       if (idempotencyKey != null && !keySchema.safeParse(idempotencyKey).success)
         fail(422, 'Use a printable idempotency key of 1 to 180 characters.')
+      if (body?.publish_at === 'now' && agent.autoPublish?.[accountId]) {
+        if (paused) fail(409, 'Publishing paused by the operator.')
+        const { publish_at, ...input } = body
+        return view(submitPost(store, changes(input, primary, accounts), agent, idempotencyKey))
+      }
       return view(store.create(changes(body, primary, accounts), agent, idempotencyKey))
     }
     fail(405, 'Use GET or POST on the drafts collection.')

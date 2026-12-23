@@ -51,11 +51,12 @@ export function fixture(t, outboundService = () => new Response(null, { status: 
     await runtime?.dispose()
     rmSync(folder, { force: true, recursive: true })
   })
-  async function request(path, data, status = 200, agent) {
+  async function request(path, data, status = 200, agent, key) {
     const headers = agent
       ? { authorization: 'Bearer ' + agent }
       : { cookie, origin, 'x-postdesk': 'owner' }
     headers.host = new URL(origin).host
+    if (key) headers['Idempotency-Key'] = key
     if (data) headers['Content-Type'] = 'application/json'
     const res = await runtime.dispatchFetch(origin + path, {
       headers,

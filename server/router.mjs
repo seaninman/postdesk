@@ -1,6 +1,7 @@
 import { publicReplies } from './reply-preview.mjs'
 import { Buffer } from 'node:buffer'
 import { random, check, digest, worker } from './core.mjs'
+import { setPublishing } from './auto-publish.mjs'
 import { routeAgent } from './agents.mjs'
 import { analyticsMeter } from './analytics.mjs'
 import { usageMeter } from './usage.mjs'
@@ -154,6 +155,7 @@ export function createRouter({
           body,
           agent,
           store,
+          paused,
           idempotencyKey: req.headers['idempotency-key'],
         }),
       )
@@ -372,6 +374,7 @@ export function createRouter({
         return send({ ok: true })
       }
       if (path === '/api/grant') return send(saveGrant(body))
+      if (path === '/api/agent-publishing') return send(setPublishing(store, body))
       if (path === '/api/revoke') {
         store.revoke(id)
         return send({ ok: true })

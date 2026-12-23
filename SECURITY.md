@@ -31,6 +31,8 @@ Include the affected commit, impact and reproduction steps using synthetic data.
 
 Grant each writer only the account IDs it needs. Run it under a separate OS identity or isolated environment and mount only its own key. An agent with the server's filesystem access or control of the owner's browser can act outside the intended API permissions. Keep owner credentials, cookies, provider tokens, browser control and the full data directory out of agent environments.
 
+Automatic publishing is off by default. Enabling it gives every holder of that key immediate public posting power on the selected X profile and can incur provider charges. A rolling request count limits volume. Set spending controls with your provider. Revocation cancels queued automatic sends and leaves owner-approved jobs intact. An in-flight send can still finish.
+
 Treat draft content, links and media as untrusted. Keep FFmpeg up to date. MP4 files retain embedded metadata, which may include location or device details. Remove private metadata before upload. Uploaded media can consume disk even if a draft is never posted. Monitor storage and limit access to the data volume.
 
 ## Respond to suspected compromise

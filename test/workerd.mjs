@@ -350,3 +350,50 @@ test('only the owner can spend an analytics budget, reports survive eviction wit
   await request('/api/analytics', { ...action, revision: result.revision }, 409)
   assert.deepEqual(calls, ['/2/users/123', '/2/users/123/tweets'])
 })
+
+test('automatic delivery requires an owner grant and works through the cloud alarm', async (t) => {
+  const writes = []
+  const { start, request, login } = fixture(t, async (req) => {
+    const path = new URL(req.url).pathname
+    if (path === '/2/oauth2/token') return Response.json({ access_token: random(), expires_in: 7200 })
+    if (path === '/2/users/me')
+      return Response.json({ data: { name: 'Test', username: 'test', id: '2345' } })
+    if (path === '/2/tweets') {
+      writes.push(await req.json())
+      return Response.json({ data: { id: '87654' } })
+    }
+    return new Response(null, { status: 403 })
+  })
+  await start()
+  await login()
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const { link } = await request('/api/connect', { platform: 'x' })
+  await request(
+    '/oauth/x/callback?code=fixture&state=' + new URL(link).searchParams.get('state'),
+    null,
+    303,
+  )
+  const { token } = await request('/api/grant', { accountIds: [1], name: 'Writer' })
+  const settings = { id: 1, accountId: 1, cap: 1, confirm: true }
+  const body = { publish_at: 'now', platforms: { x: { posts: [{ text: 'Cloud automatic test' }] } } }
+  const submit = (status, key = 'automatic') =>
+    request('/v2/social-sets/1/drafts', body, status, token, key)
+  await request('/api/agent-publishing', settings, 403, token)
+  await submit(403)
+  await request('/api/agent-publishing', settings)
+  await start()
+  await submit(409)
+  await request('/api/delivery', { enabled: true })
+  assert.equal((await request('/v2/social-sets/1', null, 200, token)).auto_publish.limit_per_24h, 1)
+  const queued = await submit(200)
+  assert.equal(queued.status, 'scheduled')
+  await submit(429, 'another')
+  for (let i = 0; i < 60 && !writes.length; i++) await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal((await submit(200)).status, 'posted')
+  assert.deepEqual(
+    writes.map((w) => w.text),
+    ['Cloud automatic test'],
+  )
+  await request('/api/agent-publishing', { ...settings, cap: 0 })
+  await submit(403, 'disabled')
+})

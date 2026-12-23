@@ -10,7 +10,7 @@ Postdesk is a self-hosted editor for people managing several X accounts and a pe
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/seaninman/postdesk)
 
-The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. You still approve posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. For [small media uploads on Workers Free](docs/free-media.md), enable private SQLite attachments. Automatic profile picture processing and larger videos use the [optional paid deployment](docs/cloudflare.md#enable-media).
+The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. Review is the default for posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. For [small media uploads on Workers Free](docs/free-media.md), enable private SQLite attachments. Automatic profile picture processing and larger videos use the [optional paid deployment](docs/cloudflare.md#enable-media).
 
 Already using Postdesk locally? Read the [migration guide](docs/migration.md) before opening a cloud workspace with a new encryption key.
 
@@ -71,7 +71,7 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 | Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                              |
 | Publish to LinkedIn or cross-post                    | Connect a personal LinkedIn profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
 
-**API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval for each scheduled or immediate delivery. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
+**API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval unless you explicitly enable automatic X publishing for a writer. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
 
 ## Delete or recover a draft
 
@@ -83,7 +83,9 @@ Open **Trash** beside workspace settings in the sidebar. Select a draft and choo
 
 Open **Agents**, create a writer, and grant only the accounts it needs. Local installs save a private key file. Cloudflare shows the key once. Give each agent only its own key. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
 
-A writer can create drafts, upload media, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start the browser handoff or approve an API send.
+A writer can create drafts, upload media, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start a browser handoff or schedule delivery.
+
+For unattended original X posts, open **Agents → Publishing → Set up** for the intended writer and API profile. Set a rolling 24-hour limit and confirm. The writer must [request immediate publication](docs/agents.md#automatic-x-publishing) explicitly. Existing drafts stay unchanged. Anyone with the authorized key can publish publicly and spend your X credits.
 
 ## Scope
 

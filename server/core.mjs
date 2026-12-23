@@ -1,5 +1,6 @@
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto'
 import { replyPreview } from './reply-preview.mjs'
+import { permissions, stopPublishing } from './auto-publish.mjs'
 import { z } from 'zod'
 import twitter from 'twitter-text'
 import { DateTime } from 'luxon'
@@ -78,6 +79,9 @@ export class WorkspaceStore {
    CREATE TABLE IF NOT EXISTS accountPhotos(account INTEGER PRIMARY KEY REFERENCES accounts(id),revision TEXT NOT NULL,bytes BLOB NOT NULL);
    CREATE TABLE IF NOT EXISTS removedBrowsers(account INTEGER PRIMARY KEY REFERENCES accounts(id));
    CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY,name TEXT,digest TEXT UNIQUE,accountIds TEXT,revoked INTEGER DEFAULT 0);
+   CREATE TABLE IF NOT EXISTS agentPublishing(agent INTEGER,account INTEGER,cap INTEGER NOT NULL,PRIMARY KEY(agent,account));
+   CREATE TABLE IF NOT EXISTS agentPosts(draft INTEGER PRIMARY KEY,version INTEGER,agent INTEGER,account INTEGER,accepted INTEGER);
+   CREATE INDEX IF NOT EXISTS agentPostWindow ON agentPosts(agent,account,accepted);
    CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY,agent INTEGER,mime TEXT,alt TEXT,bytes BLOB);
    CREATE TABLE IF NOT EXISTS videoChunks(media INTEGER REFERENCES media(id) ON DELETE CASCADE,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(media,part)) WITHOUT ROWID;
    CREATE TABLE IF NOT EXISTS drafts(id INTEGER PRIMARY KEY,version INTEGER DEFAULT 1,author TEXT,agent INTEGER,idem TEXT,signature TEXT,data TEXT,status TEXT DEFAULT 'draft',createdAt TEXT,updatedAt TEXT,scheduledAt TEXT,postedAt TEXT,receipts TEXT DEFAULT '[]',error TEXT, UNIQUE(agent,idem));
@@ -234,6 +238,7 @@ export class WorkspaceStore {
     return this.all('SELECT id,name,accountIds FROM agents WHERE revoked=0').map((a) => ({
       ...a,
       accountIds: JSON.parse(a.accountIds),
+      autoPublish: permissions(this, a.id),
     }))
   }
   grant(name, accountIds, token) {
@@ -254,11 +259,14 @@ export class WorkspaceStore {
     ).lastInsertRowid
   }
   revoke(id) {
-    check(
-      this.run('UPDATE agents SET revoked=1 WHERE id=? AND revoked=0', id).changes,
-      'Agent not found',
-      404,
-    )
+    return this.tx(() => {
+      check(
+        this.run('UPDATE agents SET revoked=1 WHERE id=? AND revoked=0', id).changes,
+        'Agent not found',
+        404,
+      )
+      stopPublishing(this, id, null)
+    })
   }
   agent(token) {
     const row = this.get(
@@ -266,7 +274,7 @@ export class WorkspaceStore {
       digest(token),
     )
     check(row, 'Invalid agent key', 401)
-    return { ...row, accountIds: JSON.parse(row.accountIds) }
+    return { ...row, accountIds: JSON.parse(row.accountIds), autoPublish: permissions(this, row.id) }
   }
   // SQLite can reuse its highest row ID after deletion. A stale tab or
   // old attachment reference must never resolve to new content.
@@ -443,10 +451,10 @@ export class WorkspaceStore {
     )
     return d
   }
-  create(data, agent, key) {
+  create(data, agent, key, auto = false) {
     const d = this.validate(data, agent),
       timestamp = now(),
-      signature = digest(JSON.stringify(d))
+      signature = digest(JSON.stringify(auto ? ['publish-now', d] : d))
     if (key) {
       check(agent && typeof key === 'string' && key.length <= 180, 'Invalid idempotency key')
       check(
@@ -517,8 +525,8 @@ export class WorkspaceStore {
       return this.event(this.draft(id), 'prepared for manual posting')
     })
   }
-  change(id, version, action, at) {
-    return this.tx(() => {
+  change(id, version, action, at, autoAgent) {
+    const apply = () => {
       const from = {
         approve: ['draft', 'failed'],
         cancel: ['scheduled'],
@@ -653,9 +661,16 @@ export class WorkspaceStore {
       )
       return this.event(
         this.draft(id),
-        action === 'opened' ? 'moved X reply to Posted (unverified)' : action,
+        autoAgent
+          ? 'auto-publish queued'
+          : action === 'opened'
+            ? 'moved X reply to Posted (unverified)'
+            : action,
+        autoAgent?.name,
       )
-    })
+    }
+    // Automatic approval already runs inside the creation and quota transaction.
+    return autoAgent ? apply() : this.tx(apply)
   }
   purgeDraft(id, version) {
     return this.tx(() => {
