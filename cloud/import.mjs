@@ -60,9 +60,16 @@ function restore(store, manifest) {
         if (table === 'accountPhotos') row.bytes = Buffer.from(row.bytes, 'base64')
         if (table === 'drafts') {
           requireValid(
-            ['draft', 'manual', 'posted', 'failed', 'uncertain', 'archived', 'trashed'].includes(
-              row.status,
-            ),
+            [
+              'draft',
+              'manual',
+              'opened',
+              'posted',
+              'failed',
+              'uncertain',
+              'archived',
+              'trashed',
+            ].includes(row.status),
           )
           requireValid(Array.isArray(JSON.parse(row.receipts)))
           const draft = JSON.parse(row.data)

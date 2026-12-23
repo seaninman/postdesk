@@ -78,7 +78,7 @@ function Clip({ text, caption }) {
   )
 }
 
-export function Handoff({ state, d, close, change, onFreeze }) {
+export function Handoff({ state, d, close, change, onHandoff }) {
   const t = d.targets[0],
     a = acct(state, t.accountId),
     frozen = d.status === 'manual'
@@ -98,9 +98,20 @@ export function Handoff({ state, d, close, change, onFreeze }) {
       if (!tab) throw new Error('Allow pop-ups for Postdesk, then try again.')
       tab.opener = null
       const current = await api('/api/handoff', { id: d.id, version: d.version })
-      onFreeze(current)
+      onHandoff(current)
       if (tab.closed) throw new Error('X was closed. Use Open X again when ready.')
       tab.location.replace(url)
+      // Once navigation starts, never close X or reopen the composer on a save error.
+      tab = null
+      if (t.replyTo) {
+        try {
+          onHandoff(
+            await api('/api/change', { id: current.id, version: current.version, action: 'opened' }),
+          )
+        } catch {
+          fail('X opened. Reload Postdesk to check the reply status before trying again.')
+        }
+      }
     } catch (e) {
       tab?.close()
       fail(e.message)
@@ -263,6 +274,12 @@ export function Handoff({ state, d, close, change, onFreeze }) {
                 ? 'Opening the original locks this draft until you confirm or return.'
                 : 'The first post’s text travels in the X link and may appear in browser history.'}
             </p>
+            {t.replyTo && (
+              <p>
+                Opening X moves this reply to Posted as unverified. If you cancel, choose Move back to
+                drafts in Postdesk.
+              </p>
+            )}
             <button
               className="btn primary full"
               onClick={transfer}

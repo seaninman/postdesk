@@ -252,7 +252,9 @@ try {
       },
     },
   })
+  await agent(path, 'POST', { ...fields('Ready next'), draft_title: 'Next up' })
   await page.reload()
+  await page.locator('.snippet').filter({ hasText: 'Follow up' }).click()
   await page.locator('.column .original').getByText('Original text from the writer.').waitFor()
   await page
     .locator('.column .original')
@@ -260,6 +262,16 @@ try {
     .waitFor()
   await click('Reply on X')
   await dialog.getByText('Original text from the writer.').waitFor()
+  await page.evaluate(() => {
+    const original = window.open
+    window.open = () => {
+      window.open = original
+      return null
+    }
+  })
+  await dialog.getByRole('button', { name: 'Reply on X', exact: true }).click()
+  await dialog.getByText(/Allow pop-ups/).waitFor()
+  assert.equal((await agent(path + '/' + reply.id)).status, 'draft')
   const [replyPopup] = await Promise.all([
     context.waitForEvent('page', { timeout: 7000 }),
     dialog.getByRole('button', { name: 'Reply on X', exact: true }).click(),
@@ -269,13 +281,26 @@ try {
   assert.equal(intents[1].searchParams.get('in_reply_to'), '45454545')
   assert.equal(intents[1].searchParams.get('text'), 'Thanks for the feedback.')
   await replyPopup.close()
-  await click('Return to draft')
+  await dialog.waitFor({ state: 'detached' })
+  await page.locator('.snippet.chosen').filter({ hasText: 'Next up' }).waitFor()
+  const opened = await agent(path + '/' + reply.id)
+  assert.equal(opened.status, 'opened')
+  assert.equal(opened.published_at, null)
+  await agent(path + '/' + reply.id, 'PATCH', { version: opened.version, ...fields('Locked') }, 409)
+  await page.reload()
+  await click('Posted')
+  await page.locator('.snippet').filter({ hasText: 'Follow up' }).getByText('Unverified').click()
+  await page.getByText(/Postdesk can’t verify/).waitFor()
+  assert.equal(await button('Confirm X post').count(), 0)
+  await click('Move back to drafts')
   await button('Reply on X').waitFor()
   const resumed = await agent(path + '/' + reply.id)
   assert.equal(resumed.status, 'draft')
   assert.equal(resumed.published_at, null)
   assert.match(resumed.platforms.x.settings.reply_to_url, /45454545$/)
-  console.log('Passed reply context and canceling a handoff without recording a post')
+  console.log(
+    'Passed blocked popups, automatic filing under Posted, persistence and undo without delivery',
+  )
 
   const quote = await agent(path, 'POST', {
     draft_title: 'Threaded quote',

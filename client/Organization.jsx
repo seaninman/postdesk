@@ -13,7 +13,7 @@ export function Organization({ state, view, accountId, select, open, button, new
       (!accountId || d.targets.some((t) => t.accountId === accountId)),
   )
   const slots = filtered
-    .filter((d) => d.planAt || d.scheduledAt || d.postedAt)
+    .filter((d) => d.status === 'opened' || d.planAt || d.scheduledAt || d.postedAt)
     .sort((a, b) => timing(a).localeCompare(timing(b)))
   const plan = view === 'Plan'
   return (
@@ -68,11 +68,13 @@ export function Organization({ state, view, accountId, select, open, button, new
                           <em>
                             {d.status === 'manual'
                               ? 'Confirm post'
-                              : d.status === 'draft'
-                                ? 'Proposed'
-                                : !state.live && d.status === 'posted'
-                                  ? 'Simulated'
-                                  : d.status}
+                              : d.status === 'opened'
+                                ? 'Opened on X'
+                                : d.status === 'draft'
+                                  ? 'Proposed'
+                                  : !state.live && d.status === 'posted'
+                                    ? 'Simulated'
+                                    : d.status}
                           </em>
                         </button>
                       ))}
@@ -96,7 +98,9 @@ export function Organization({ state, view, accountId, select, open, button, new
             <h1>Publishing activity</h1>
             <p>
               {state.live ? 'Workspace delivery history' : 'Simulated activity from this demo'}. Network
-              engagement is not collected.
+              engagement is not collected.{' '}
+              {filtered.some((d) => d.status === 'opened') &&
+                'Unverified X replies are excluded from delivery counts.'}
             </p>
             <div className="numbers">
               {['draft', 'scheduled', 'posted', 'failed'].map((s, i) => (

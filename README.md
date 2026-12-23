@@ -48,7 +48,7 @@ Open an agent's reply draft, or choose **Reply, quote or add disclosures → Rep
 
 If the operator has [enabled paid checks](docs/providers.md#reply-previews), select **Check reply** and confirm the X credit use. A checked post can show profile photos and media. Use **Review & publish** for an eligible mention or quote. X can still decline delivery.
 
-For a single X destination without confirmed API eligibility, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Paste your new reply link back into Postdesk to confirm. See [preview privacy and reply limits](docs/providers.md#reply-previews).
+For a single X destination without confirmed API eligibility, choose **Reply on X**, review, then choose **Reply on X** in the dialog. Check both the active account and the original on X before sending. Opening the X composer automatically moves the reply to **Posted** as **Unverified**. No link is required. If you cancel, select the reply under **Posted** and choose **Move back to drafts**. See [preview privacy and reply limits](docs/providers.md#reply-previews).
 
 ## Publish manually in the browser
 
@@ -56,7 +56,7 @@ For a single X destination without confirmed API eligibility, choose **Reply on 
 2. Choose **New draft** and select the intended profile. Write the post or open an agent's draft. Review the text, links, attachments and destination.
 3. Choose **Review & publish**, then **Publish to X**. **Check the active handle on X before posting.** Postdesk cannot switch X accounts for you. If the handle differs, switch to the intended account and recheck the draft.
 4. Finish any thread, attachments, image descriptions or disclosures in X. For a quote, choose **Open original on X**, select **Quote** and paste the text. Click **Post** there.
-5. Return to Postdesk, paste the link into **Published post URL** and select **Confirm posted**. Until then, the draft stays under **Drafts** as **Awaiting confirmation**. If you decided against posting, select **Return to draft** to edit it again.
+5. For original posts and quotes, return to Postdesk, paste the link into **Published post URL** and select **Confirm posted**. Until then, the draft stays under **Drafts** as **Awaiting confirmation**. If you decided against posting, select **Return to draft** to edit it again.
 
 ![Reviewing the intended X handle and the steps to finish a post in the browser](docs/handoff.png)
 

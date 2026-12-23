@@ -313,3 +313,37 @@ test('paid check survives eviction and only explicit owner approval sends an eli
   assert.equal(rows.find((r) => r.activity === 'reply').cost, 15)
   assert.deepEqual(writes[0].reply, { in_reply_to_tweet_id: '1234' })
 })
+
+test('browser replies stay unverified across Worker restarts and are reversible without external calls', async (t) => {
+  let external = 0
+  const { start, login, request } = fixture(t, () => {
+    external++
+    return new Response(null, { status: 403 })
+  })
+  await start()
+  await login()
+  const { id: accountId } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Fixture',
+    handle: '@fixture',
+  })
+  const { token } = await request('/api/grant', { accountIds: [accountId], name: 'Writer' })
+  const d = await request('/api/create', {
+    data: { targets: [{ accountId, replyTo: '1234', posts: [{ text: 'Reply' }] }] },
+  })
+  const pending = await request('/api/handoff', { id: d.id, version: d.version })
+  const action = { id: d.id, version: pending.version, action: 'opened' }
+  await request('/api/change', action, 403, token)
+  const opened = await request('/api/change', action)
+  assert.equal(opened.status, 'opened')
+  await start()
+  const saved = (await request('/api/state')).drafts[0]
+  assert.deepEqual(saved, opened)
+  assert.equal(saved.postedAt, null)
+  assert.deepEqual(saved.receipts, [])
+  const back = await request('/api/change', { id: saved.id, version: saved.version, action: 'resume' })
+  assert.equal(back.status, 'draft')
+  assert.deepEqual(back.targets, d.targets)
+  assert.equal(external, 0)
+})

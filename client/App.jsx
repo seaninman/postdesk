@@ -431,9 +431,19 @@ function App() {
           d={d}
           close={close}
           change={change}
-          onFreeze={(next) => {
+          onHandoff={(next) => {
             generation.current++
             replace(next)
+            if (next.status === 'opened') {
+              const nextDraft = state.drafts.find(
+                (row) =>
+                  row.id !== next.id &&
+                  row.status === 'draft' &&
+                  (!accountId || row.targets.some((t) => t.accountId === accountId)),
+              )
+              focus(nextDraft || next)
+              notify('Moved to Posted · Finish your reply on X')
+            }
           }}
         />
       ) : (

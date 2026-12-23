@@ -243,6 +243,8 @@ export function Sidebar({
                     <span>Deletes {fmt(d.purgeAt, state.zone, 'MMM d')}</span>
                   ) : d.status === 'manual' ? (
                     <span className="blue">Confirm post</span>
+                  ) : d.status === 'opened' ? (
+                    <span>Unverified</span>
                   ) : d.error ? (
                     <span className="red">Check post</span>
                   ) : t.replyTo ? (

@@ -9,7 +9,7 @@ For an ordinary post, select a single X destination and use **Review & publish â
 - **Text and links.** Review the [prefilled content](https://docs.x.com/x-for-websites/post-button/guides/web-intent) in X. If needed, copy it manually. Opening a prefilled link shares the text with X. Browser history may retain it.
 - **Threads and attachments.** Only the first entry can be prefilled. Use **Copy text** for the remaining entries and add them in order in the X composer. Download each file, attach it to the right post and for images use **Copy alt text** for its description.
 - **Replies and quotes.** Check the reply target in X. A quote uses **Open original on X** instead of the prefilled composer. Select **Quote** on X and paste the reviewed text. Apply required disclosures in X.
-- **Confirmation.** Click **Post** on X and verify the result. Paste the public link in the form `https://x.com/handle/status/12345` into Postdesk. For a thread use the first post's link. **Confirm posted** records your confirmation once. The server checks the URL format and handle locally. It does not verify publication, content or thread completeness with X.
+- **Confirmation for originals and quotes.** Click **Post** on X and verify the result. Paste the public link in the form `https://x.com/handle/status/12345` into Postdesk. For a thread use the first post's link. **Confirm posted** records your confirmation once. The server checks the URL format and handle locally. It does not verify publication, content or thread completeness with X.
 
 If the browser blocked the window, allow pop-ups for the Postdesk origin. If you closed the review dialog, find the pending item under **Drafts â†’ Confirm X post**. Check the profile before retrying to avoid a duplicate. Choose **Open X again** to finish posting or **Return to draft** to resume editing.
 
@@ -23,7 +23,7 @@ Set `X_REPLY_CHECKS=true` to let an owner select **Check reply** for an X API pr
 
 If X returns a mention of the selected account ID or a quoted post authored by that ID, **Review & publish** enables an immediate owner-approved reply. Scheduling is unavailable for these checks. Incomplete evidence, protected originals, a different destination or an expired check cannot authorize direct delivery. X makes the final decision. The owner can still choose **Reply on X** in draft actions.
 
-With a single X destination, browser profiles and API profiles without confirmed reply access use **Reply on X**. Review, then select **Reply on X** again. Verify the active account and reply target. If the composer loses the target, copy your text and reply from the original post instead. Paste the new reply URL into Postdesk and select **Confirm posted**. If API replies are enabled, the browser option is in the draft actions menu.
+With a single X destination, browser profiles and API profiles without confirmed reply access use **Reply on X**. Review, then select **Reply on X** again. Verify the active account and reply target. If the composer loses the target, copy your text and reply from the original post instead. Opening X moves the reply to **Posted** as **Unverified**. You still send the reply on X. Postdesk opens your next available draft and excludes unverified replies from delivery counts. If you cancel in X, select the reply under **Posted** and choose **Move back to drafts**. A blocked popup leaves the reply in Drafts. If saving the move fails, check X before reopening the composer. If API replies are enabled, the browser option is in the draft actions menu.
 
 ## Browser profile removal
 

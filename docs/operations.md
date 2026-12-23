@@ -7,7 +7,7 @@ Follow the [quick start](../README.md#run-locally). The default `npm start` crea
 1. On the host computer, open the local address directly. For a new installation, enter a random owner password of at least 20 characters in both fields and select **Create workspace**. Save the password in a password manager. The local setup stores a salted scrypt hash. The first person or process to complete setup becomes the owner, so use a trusted host.
 2. For the default X API workflow, follow [Enable API delivery](#enable-api-delivery). For manual publishing under **Accounts → Add account → Browser**, enter a display name and an X handle, then select **Add X account**. Add separate profiles for the other brands you manage. The browser profile records your intended author and uses no X OAuth grant.
 3. Give each [agent](agents.md) only the profile IDs it needs. Check that each writer can submit a draft and cannot access another product's profile.
-4. For manual posts use **Review & publish → Publish to X** to move a draft to the X composer. Verify the active handle, content and attachments on X before clicking **Post**. Return to Postdesk and paste the published link to record it. See [browser publishing details](providers.md#browser-publishing-on-x) for threads, images and replies.
+4. For manual posts use **Review & publish → Publish to X** to move a draft to the X composer. Verify the active handle, content and attachments on X before clicking **Post**. Browser replies move to Posted when X opens. For originals and quotes, return to Postdesk and paste the published link to record it. See [browser publishing details](providers.md#browser-publishing-on-x) for threads, images and replies.
 
 Owner sessions expire after 12 hours or a server restart. You can sign out in workspace settings. Stop the server with Ctrl+C. Agents need the server running to submit new drafts.
 
@@ -51,6 +51,7 @@ For HTTPS, set `PUBLIC_ORIGIN`, preserve the original Host header, restrict acce
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Draft or planned                 | Editable. A plan date is a suggestion. Owner approval is required.                                                                                          |
 | Awaiting confirmation (`manual`) | A browser handoff is frozen under **Drafts**. Check X before using **Confirm posted** or **Return to draft**.                                               |
+| Unverified (`opened`)            | X opened for a reply. Check X if unsure. If you canceled, choose **Posted → Move back to drafts**. This has no delivery receipt.                            |
 | Scheduled                        | Frozen until dispatch. Cancel before the worker claims it to return to editing. Review and approve again after changes.                                     |
 | Sending                          | A single worker has claimed the job. It records each confirmed provider ID before attempting the next part.                                                 |
 | Posted                           | The owner supplied a browser permalink, all API deliveries returned receipts, or the demo simulated delivery. Check the destination for the actual content. |

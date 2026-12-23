@@ -55,6 +55,7 @@ export const statuses = z.enum([
   'planned',
   'scheduled',
   'manual',
+  'opened',
   'sending',
   'posted',
   'failed',

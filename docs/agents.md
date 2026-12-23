@@ -102,7 +102,7 @@ Idempotency-Key: field-notes-42
 }
 ```
 
-Read back the draft by ID. When the owner starts a browser handoff, its status becomes `manual` and edits are locked. The owner can return it to `draft` or supply a matching X link to record it as `posted`. The timestamp for a manual post reflects the owner's confirmation. Do not treat a pending handoff as a failure or re-submit the content.
+Read back the draft by ID. When the owner starts a browser handoff, its status becomes `manual` and edits are locked. A browser reply moves to `opened` when Postdesk opens the composer. It appears under **Posted** as unverified, with `published_at` null. Only the owner can move it back to drafts. Never resend an opened reply. For other manual posts the owner can return it to `draft` or supply a matching X link to record it as `posted`. The timestamp for a manual post reflects the owner's confirmation. Do not treat a pending handoff as a failure or re-submit the content.
 
 ### Optional API cross-post
 

@@ -36,11 +36,18 @@ export const acct = (state, id) =>
 export const parts = ({ title, tags, planAt, targets }) => ({ title, tags, targets, planAt })
 export const label = (d) => d.title || d.targets[0].posts[0].text.slice(0, 55) || 'Untitled draft'
 export const tabOf = (d) =>
-  ({ draft: 'Drafts', manual: 'Drafts', archived: 'Archive', trashed: 'Trash', posted: 'Posted' })[
-    d.status
-  ] || 'Queue'
+  ({
+    draft: 'Drafts',
+    manual: 'Drafts',
+    opened: 'Posted',
+    archived: 'Archive',
+    trashed: 'Trash',
+    posted: 'Posted',
+  })[d.status] || 'Queue'
 export const timing = (d) =>
-  d.status === 'trashed' ? d.updatedAt : d.postedAt || d.scheduledAt || d.planAt || d.updatedAt
+  ['trashed', 'opened'].includes(d.status)
+    ? d.updatedAt
+    : d.postedAt || d.scheduledAt || d.planAt || d.updatedAt
 export const fmt = (s, zone, format = 'LLL d, h:mm a') =>
   s ? DateTime.fromISO(s, { zone }).toFormat(format) : ''
 export const icon = (Icon, title, fn, props = {}) => (

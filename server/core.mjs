@@ -532,7 +532,8 @@ export class WorkspaceStore {
         trash: ['draft', 'archived'],
         restore: ['archived', 'trashed'],
         edit: ['failed'],
-        resume: ['manual'],
+        resume: ['manual', 'opened'],
+        opened: ['manual'],
         confirm: ['manual'],
       }
       check(Object.hasOwn(from, action), 'Unknown action')
@@ -547,6 +548,19 @@ export class WorkspaceStore {
         )
       let status = 'draft',
         scheduled = null
+      // Opening X is a filing decision, never a delivery receipt.
+      if (action === 'opened') {
+        check(
+          this.live &&
+            d.targets.length === 1 &&
+            d.targets[0].replyTo &&
+            this.account(d.targets[0].accountId).platform === 'x' &&
+            !d.receipts.length &&
+            !d.postedAt,
+          'Only a pending X reply can move to Posted without a link.',
+        )
+        status = 'opened'
+      }
       if (action === 'confirm') {
         const account = this.account(d.targets[0].accountId)
         const permalink =
@@ -634,7 +648,10 @@ export class WorkspaceStore {
         now(),
         id,
       )
-      return this.event(this.draft(id), action)
+      return this.event(
+        this.draft(id),
+        action === 'opened' ? 'moved X reply to Posted (unverified)' : action,
+      )
     })
   }
   purgeDraft(id, version) {

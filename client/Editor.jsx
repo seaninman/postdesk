@@ -104,9 +104,11 @@ export function Editor({
                 <Lock size={14} />
                 {d.status === 'manual'
                   ? 'Pending'
-                  : d.status === 'posted' && !state.live
-                    ? 'Simulated'
-                    : d.status}
+                  : d.status === 'opened'
+                    ? 'Unverified'
+                    : d.status === 'posted' && !state.live
+                      ? 'Simulated'
+                      : d.status}
               </>
             )}
           </span>
@@ -142,6 +144,11 @@ export function Editor({
           {d.status === 'manual' && (
             <button className="btn primary" onClick={() => open('handoff')}>
               Confirm X post
+            </button>
+          )}
+          {d.status === 'opened' && (
+            <button className="btn secondary" onClick={() => change('resume')}>
+              Move back to drafts
             </button>
           )}
           {d.status === 'scheduled' && (
@@ -255,6 +262,12 @@ export function Editor({
             {d.status === 'scheduled' && (
               <div className="note">
                 <CalendarClock size={16} /> Scheduled for {fmt(d.scheduledAt, state.zone)} · {state.zone}
+              </div>
+            )}
+            {d.status === 'opened' && (
+              <div className="note">
+                Opened on X · {fmt(d.updatedAt, state.zone)}. Postdesk can’t verify whether you sent this
+                reply. Check X before posting it again.
               </div>
             )}
             {d.status === 'posted' && (
