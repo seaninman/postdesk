@@ -362,7 +362,9 @@ export function createRouter({
         url.searchParams.get('v'),
       )
       check(row, 'Profile photo unavailable', 404)
-      return new Response(row.bytes, { headers: { 'Content-Type': 'image/webp' } })
+      const first = new Uint8Array(row.bytes)[0]
+      const mime = first === 0xff ? 'image/jpeg' : first === 0x89 ? 'image/png' : 'image/webp'
+      return new Response(row.bytes, { headers: { 'Content-Type': mime } })
     }
     if (read && path === '/api/slot') {
       const ids = (url.searchParams.get('ids') || '').split(',').map(Number)
@@ -391,6 +393,28 @@ export function createRouter({
         store.slots(id, body.slots, body.weeklySlots)
         return send({ ok: true })
       }
+      if (path === '/api/linkedin-photo') {
+        check(live && Number.isSafeInteger(id), 'Choose a connected LinkedIn member.')
+        const profile = () =>
+          store.get("SELECT * FROM accounts WHERE id=? AND platform='linkedin' AND method='api'", id)
+        const account = profile()
+        check(account, 'Connect the LinkedIn profile first.')
+        limit('linkedin-photo', 6)
+        try {
+          const tokens = await store.tokensFor(account, providers)
+          recheck()
+          const photo = await providers.refreshLinkedInPhoto({ remote: account.remote, tokens })
+          recheck()
+          check(profile()?.remote === account.remote, 'Account changed. Refresh your settings.', 409)
+          check(photo, 'No supported photo available from LinkedIn. Your existing picture is unchanged.')
+          store.savePhoto(id, photo)
+          return send({ ok: true })
+        } catch (err) {
+          if (err.uncertain === false) check(false, err.message, 422)
+          throw err
+        }
+      }
+      if (path === '/api/linkedin-drafts') return send(store.linkedInDraftAccess(body))
       if (path === '/api/grant') return send(saveGrant(body))
       if (path === '/api/agent-publishing') return send(setPublishing(store, body))
       if (path === '/api/revoke') {

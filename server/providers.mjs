@@ -1,6 +1,6 @@
 import { checkedReply } from './reply-preview.mjs'
 import { publicationType } from './usage.mjs'
-import { xPhoto } from './photos.mjs'
+import { linkedInPhoto, xPhoto } from './photos.mjs'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -249,6 +249,18 @@ export function createProviders({
     return profile?.data
   }
 
+  function linkedInUser(tokens) {
+    return request('Account lookup', LI + '/v2/userinfo', {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+  }
+
+  async function refreshLinkedInPhoto({ remote, tokens }) {
+    const user = await linkedInUser(tokens)
+    validate(user?.sub === remote, 'LinkedIn member changed. Reconnect the original profile.')
+    return linkedInPhoto(user.picture, fetchImpl, avatar)
+  }
+
   async function exchange({ platform, redirectUri, code, verifier }) {
     const x = platform === 'x'
     validate(typeof code === 'string' && code, 'Missing authorization code.')
@@ -259,11 +271,7 @@ export function createProviders({
       fields.code_verifier = verifier
     }
     const tokens = await tokenRequest(platform, fields)
-    const user = x
-      ? await xUser(tokens)
-      : await request('Account lookup', LI + '/v2/userinfo', {
-          headers: { Authorization: 'Bearer ' + tokens.accessToken },
-        })
+    const user = x ? await xUser(tokens) : await linkedInUser(tokens)
     const id = x ? user?.id : user?.sub
     const name = (typeof user?.name === 'string' && user.name.trim()) || (x ? user?.username : null)
     validate(
@@ -274,7 +282,9 @@ export function createProviders({
         (!x || (typeof user.username === 'string' && /^\w{1,15}$/.test(user.username))),
       'Provider returned an incomplete identity. Check the profile scopes and reconnect.',
     )
-    const photo = x ? await xPhoto(user.profile_image_url, fetchImpl, avatar) : null
+    const photo = x
+      ? await xPhoto(user.profile_image_url, fetchImpl, avatar)
+      : await linkedInPhoto(user.picture, fetchImpl, avatar)
     return {
       identity: { id, name, handle: x ? '@' + user.username : name, ...(photo && { photo }) },
       tokens,
@@ -565,6 +575,7 @@ export function createProviders({
     configured,
     authorize,
     exchange,
+    refreshLinkedInPhoto,
     refresh,
     publish,
     xUser,

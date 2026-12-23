@@ -123,3 +123,32 @@ test('disable or revoke returns pending sends to drafts, preserving owner approv
   assert.equal(store.draft(manual.id).status, 'scheduled')
   assert.equal(store.get('SELECT count(*) AS n FROM agentPublishing').n, 0)
 })
+
+test('LinkedIn draft access is reversible without changing existing X grants or authorizing delivery', async (t) => {
+  const { store, id, allow, request } = fixture(t)
+  allow(2)
+  const change = (enabled, props = {}) =>
+    store.linkedInDraftAccess({ id, accountId: 3, enabled, confirm: true, ...props })
+  const initial = store.agents()[0]
+  const body = { platforms: { linkedin: { posts: [{ text: 'Review this' }] } } }
+  assert.throws(() => change(false, { confirm: false }), { status: 422 })
+  assert.throws(() => change(true, { accountId: 4 }), { status: 403 })
+  assert.throws(() => change(true), { status: 409 })
+  change(false)
+  await assert.rejects(request(body, 'disabled', 3), { status: 403 })
+  change(true)
+  const draft = await request(body, 'enabled', 3)
+  assert.equal(draft.status, 'draft')
+  await assert.rejects(request({ ...body, publish_at: 'now' }, 'invalid', 3), { status: 403 })
+  assert.throws(() => allow(2, 3), { status: 403 })
+  change(false)
+  await assert.rejects(request(body, 'enabled', 3), { status: 403 })
+  assert.equal(store.draft(draft.id).status, 'draft')
+  const updated = store.agents()[0]
+  assert.deepEqual(updated.accountIds, [1, 2, 5])
+  assert.deepEqual(updated.autoPublish, initial.autoPublish)
+  const lone = store.grant('LinkedIn writer', [3], random())
+  assert.throws(() => change(false, { id: lone }), { status: 409 })
+  store.revoke(id)
+  assert.throws(() => change(true), { status: 404 })
+})

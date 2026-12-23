@@ -402,9 +402,20 @@ test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive
   const clientId = random(),
     clientSecret = random(),
     grant = random()
+  const { default: sharp } = await import('sharp')
+  const make = sharp({ create: { width: 100, height: 100, channels: 3, background: 'blue' } })
+  const jpeg = await make.jpeg().withMetadata().toBuffer()
+  const png = await make.png().toBuffer()
+  let thumbnail = jpeg
+  const picture =
+    'https://media.licdn.com/dms/image/v2/example/profile-displayphoto-shrink_100_100/photo?e=123'
   let member = 'Member_123'
   let exchanges = 0
-  const { start, login, request } = fixture(t, async (req) => {
+  const { start, login, request, read } = fixture(t, async (req) => {
+    if (req.url === picture) {
+      assert.ok(!req.headers.has('authorization') && !req.headers.has('cookie'))
+      return new Response(thumbnail)
+    }
     if (req.url === 'https://www.linkedin.com/oauth/v2/accessToken') {
       const data = new URLSearchParams(await req.text())
       assert.ok(data.get('client_id') === clientId && data.get('client_secret') === clientSecret)
@@ -414,7 +425,7 @@ test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive
     }
     if (req.url === 'https://api.linkedin.com/v2/userinfo') {
       assert.ok(req.headers.get('authorization') === 'Bearer ' + grant)
-      return Response.json({ sub: member, name: 'Member' })
+      return Response.json({ sub: member, name: 'Member', picture })
     }
     throw Error('Unexpected external request')
   })
@@ -452,10 +463,21 @@ test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive
   assert.ok(state.providers.linkedin.configured && state.providers.x.configured)
   const account = state.accounts.find((a) => a.platform === 'linkedin')
   assert.equal(account.name, 'Member')
+  assert.ok(!JSON.stringify(state).includes('licdn.com'))
+  assert.ok(account.photo?.startsWith('/api/photos/'))
+  const first = await read(account.photo)
+  assert.equal(first.headers.get('content-type'), 'image/jpeg')
+  const decoded = await sharp(Buffer.from(await first.arrayBuffer())).metadata()
+  assert.equal(decoded.width, 100)
+  assert.ok(!decoded.exif)
+  await request('/api/linkedin-photo', { id: account.id }, 403, token)
+  await request(account.photo, null, 403, token)
+  await request('/api/linkedin-photo', { id }, 422)
   await request('/v2/social-sets/' + account.id, null, 403, token)
   await request('/api/linkedin-app', { ...pair, clientId: random() }, 409)
   await request('/api/connect', { platform: 'linkedin', reconnectId: id }, 422)
   member = 'different'
+  await request('/api/linkedin-photo', { id: account.id }, 422)
   assert.equal(
     await request((await getLink(account.id)) + '&code=other', null, 303),
     '/?connection=linkedin-mismatch',
@@ -479,7 +501,35 @@ test('LinkedIn OAuth setup, identity, reconnection and calendar receipts survive
   const draft = (await request('/api/state')).drafts[0]
   assert.equal(draft.planAt, null)
   assert.equal(draft.status, 'draft')
+  thumbnail = Buffer.from('broken')
+  await request('/api/linkedin-photo', { id: account.id }, 422)
+  assert.equal(
+    (await request('/api/state')).accounts.find((a) => a.id === account.id).photo,
+    account.photo,
+  )
+  thumbnail = png
+  await request('/api/linkedin-photo', { id: account.id })
+  const access = { id: state.agents[0].id, accountId: account.id, enabled: true, confirm: true }
+  await request('/api/linkedin-drafts', access, 403, token)
+  await request('/api/linkedin-drafts', access)
+  await start()
+  const photo = (await request('/api/state')).accounts.find((a) => a.id === account.id).photo
+  assert.notEqual(photo, account.photo)
+  const refreshed = await read(photo)
+  assert.equal(refreshed.headers.get('content-type'), 'image/png')
+  await sharp(Buffer.from(await refreshed.arrayBuffer()))
+    .raw()
+    .toBuffer()
+  await request(account.photo, null, 404)
+  const path = '/v2/social-sets/' + account.id + '/drafts'
   await request('/api/delivery', { enabled: true })
+  const body = { platforms: { linkedin: { posts: [{ text: 'Review me' }] } } }
+  await request(path, { ...body, publish_at: 'now' }, 403, token, 'reject')
+  const created = await request(path, body, 200, token)
+  assert.equal(created.status, 'draft')
+  await request('/api/linkedin-drafts', { ...access, enabled: false })
+  await request(path, null, 403, token)
+  await request('/v2/social-sets/' + id, null, 200, token)
   await request('/api/change', {
     id: draft.id,
     version: draft.version,

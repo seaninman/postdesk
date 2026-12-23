@@ -31,6 +31,11 @@ let checks = 0
 let creditChecks = 0
 let analyticsCalls = 0
 const providers = {
+  refreshLinkedInPhoto: async ({ remote, tokens }) => {
+    assert.equal(remote, 'Member_123')
+    assert.equal(tokens.accessToken, accessToken)
+    return photo
+  },
   analyticsUser: async ({ remote }) => {
     analyticsCalls++
     return { data: { id: remote, public_metrics: { followers_count: 720 } } }
@@ -207,7 +212,16 @@ try {
   assert.equal(sends[0].identity.handle, '@south_test')
   const accountId = store.accounts().find((a) => a.method === 'api').id
   store.grant('Automated writer', [accountId], random())
+  const memberId = store.connect(
+    'linkedin',
+    { id: 'Member_123', name: 'Test Member', handle: 'Test Member' },
+    { accessToken, expiresAt: Date.now() + 3600000 },
+  )
   await page.reload()
+  await click('Accounts')
+  await click('Refresh LinkedIn photo for Test Member')
+  await dialog.locator('img[src^="/api/photos/' + memberId + '?"]').evaluate((img) => img.decode())
+  await click('Close')
   await click('Agents')
   await click('Publishing')
   await click('Set up')
@@ -218,6 +232,16 @@ try {
   await dialog.getByText('Auto-publish · @south_test').waitFor()
   assert.equal(store.agents()[0].autoPublish[accountId], 2)
   await click('Publishing')
+  await click('Allow drafts')
+  assert.deepEqual(store.agents()[0].accountIds, [accountId])
+  await click('Grant draft access for Test Member')
+  await click('Publishing')
+  assert.deepEqual(store.agents()[0].accountIds, [accountId, memberId])
+  await click('Remove access')
+  await click('Remove draft access for Test Member')
+  await click('Publishing')
+  assert.deepEqual(store.agents()[0].accountIds, [accountId])
+  assert.deepEqual(store.agents()[0].autoPublish, { [accountId]: 2 })
   await click('Turn off')
   await dialog.getByText('New agent').waitFor()
   assert.deepEqual(store.agents()[0].autoPublish, {})

@@ -227,7 +227,7 @@ export class WorkspaceStore {
       identity.handle,
       secret,
     ).id
-    if (platform === 'x' && identity.photo) this.savePhoto(id, identity.photo)
+    if (identity.photo) this.savePhoto(id, identity.photo)
     return id
   }
   slots(id, slots, weeklySlots) {
@@ -240,6 +240,30 @@ export class WorkspaceStore {
       accountIds: JSON.parse(a.accountIds),
       autoPublish: permissions(this, a.id),
     }))
+  }
+  linkedInDraftAccess({ id, accountId, enabled, confirm }) {
+    return this.tx(() => {
+      const agent = this.agents().find((a) => a.id === id)
+      check(agent, 'Agent not found', 404)
+      const account = this.account(accountId)
+      check(
+        account.platform === 'linkedin' && account.method === 'api',
+        'Connect a LinkedIn member first.',
+        403,
+      )
+      check(typeof enabled === 'boolean' && confirm === true, 'Confirm the LinkedIn draft access change.')
+      check(
+        agent.accountIds.includes(accountId) !== enabled,
+        'Access already changed. Refresh your settings.',
+        409,
+      )
+      const ids = enabled
+        ? [...agent.accountIds, accountId]
+        : agent.accountIds.filter((i) => i !== accountId)
+      check(ids.length, 'Revoke the agent key to remove its last account.', 409)
+      this.run('UPDATE agents SET accountIds=? WHERE id=? AND revoked=0', JSON.stringify(ids), id)
+      return { accountIds: ids }
+    })
   }
   grant(name, accountIds, token) {
     check(

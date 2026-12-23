@@ -8,6 +8,7 @@ import {
   privateStream,
   recordMedia,
 } from './sqlite-media.mjs'
+import { sanitizeImage } from './formats.mjs'
 import { avatar, providerMedia, uploadImage, uploadVideo } from './media.mjs'
 
 // SQL bindings on Workers use ArrayBuffer for blobs. Limit each binding
@@ -39,7 +40,12 @@ export class CloudStore extends WorkspaceStore {
     const processor = !!(env.MEDIA && env.PROCESSOR)
     if (!processor && env.POSTDESK_SQLITE_MEDIA === 'true') this.mediaLimits = mediaLimits
     this.mediaEnabled = processor || !!this.mediaLimits
-    this.avatar = (bytes) => (processor ? avatar(env, bytes) : null)
+    this.avatar = (bytes, platform) => {
+      if (processor) return avatar(env, bytes)
+      // LinkedIn supplies a small thumbnail. Strip metadata without a paid processor.
+      if (platform !== 'linkedin' || bytes.length >= 100000) return null
+      return sanitizeImage(bytes, bytes[0] === 0x89 ? 'image/png' : 'image/jpeg')
+    }
     if (!this.all('PRAGMA table_info(media)').some((column) => column.name === 'key')) {
       this.tx(() => {
         this.db.exec('ALTER TABLE media ADD COLUMN key TEXT; ALTER TABLE media ADD COLUMN size INTEGER;')

@@ -4,7 +4,7 @@ Each key identifies one writer. An agent can prepare drafts and suggest dates, i
 
 ## Grant access
 
-1. Start Postdesk. Choose the accounts each writer needs. Give a product writer only that product’s X account. Grant the LinkedIn profile separately if the writer also prepares LinkedIn posts.
+1. Start Postdesk. Choose the accounts each writer needs. Give a product writer only that product’s X account. For an existing writer, use **Agents → Publishing → LinkedIn drafts → Allow drafts** and confirm the profile. The same key can then use the LinkedIn ID from `GET /v2/social-sets`. Removing access hides its LinkedIn drafts from the key and keeps them in your workspace. X publishing permissions stay unchanged.
 2. Create the agent in Postdesk. The Node server saves a key file and displays its path once. Cloudflare shows the key itself once. Save it in your secret manager before closing the dialog. If lost, revoke the grant and issue a new one. Keep credentials out of source control and prompts. Give the agent access only to its own key, preferably through a secret mount in a separate process or container. Keep owner files, database, and provider secrets inaccessible.
 3. Start one MCP process per writer or use the REST API below. List accounts and check the returned IDs, handles and delivery methods before submitting a draft. Use distinct keys for simulation and live workspaces.
 

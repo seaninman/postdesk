@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { localMinute } from '../server/calendar.mjs'
 import { AgentPublishing } from './AgentPublishing'
-import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
+import { Plus, Check, Clock3, ChevronRight, Bot, Layers, RefreshCw } from 'lucide-react'
 import {
   canReply,
   api,
@@ -389,13 +389,31 @@ export function Dialogs({
                 accountId === a.id,
               )}
               {state.live && kind === 'accounts' && a.platform === 'linkedin' && (
-                <button
-                  className="blue"
-                  onClick={() => open('connect', { platform: 'linkedin', reconnectId: a.id })}
-                  aria-label={'Reconnect LinkedIn for ' + a.name}
-                >
-                  Reconnect
-                </button>
+                <>
+                  <button
+                    className="blue"
+                    disabled={busy}
+                    title="Refresh LinkedIn photo"
+                    aria-label={'Refresh LinkedIn photo for ' + a.name}
+                    onClick={() =>
+                      run(async () => {
+                        await api('/api/linkedin-photo', { id: a.id })
+                        await reload()
+                        notify('LinkedIn photo refreshed')
+                      })
+                    }
+                  >
+                    <RefreshCw size={16} />
+                  </button>
+                  <button
+                    className="blue"
+                    disabled={busy}
+                    onClick={() => open('connect', { platform: 'linkedin', reconnectId: a.id })}
+                    aria-label={'Reconnect LinkedIn for ' + a.name}
+                  >
+                    Reconnect
+                  </button>
+                </>
               )}
               {state.live && kind === 'accounts' && a.method === 'browser' && (
                 <button
@@ -850,7 +868,7 @@ export function Dialogs({
       {kind === 'agents' && (
         <>
           <p>
-            Keys start with draft access. Open Publishing to allow automatic posts for specific X API
+            Open Publishing to manage LinkedIn draft access and automatic posting for specific X API
             accounts.
           </p>
           {state.agents.map((agent) => (

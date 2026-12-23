@@ -555,3 +555,49 @@ test('a partial LinkedIn access grant cannot be saved as a posting profile', asy
   await assert.rejects(api.exchange(linked), /sharing permissions/)
   assert.equal(api.calls.length, 1)
 })
+
+test('LinkedIn photos use the matching member and a private CDN fetch without credentials', async () => {
+  const { default: sharp } = await import('sharp')
+  const jpeg = await sharp({ create: { width: 100, height: 100, channels: 3, background: 'red' } })
+    .jpeg()
+    .toBuffer()
+  const url =
+    'https://media.licdn-ei.com/dms/image/v2/example/profile-displayphoto-shrink_100_100/photo?e=1&v=2'
+  const profile = (picture, sub = li.identity.id) => Response.json({ sub, name: 'Member', picture })
+  const account = { remote: li.identity.id, tokens: fresh }
+  const api = mock([profile(url), new Response(jpeg)])
+  const result = await api.refreshLinkedInPhoto(account)
+  assert.equal((await sharp(result).metadata()).format, 'webp')
+  assert.equal(api.calls[0].headers.Authorization, 'Bearer ' + fresh.accessToken)
+  assert.equal(api.calls[1].url, url)
+  assert.deepEqual(api.calls[1].headers, { Accept: 'image/jpeg, image/png' })
+  assert.equal(api.calls[1].redirect, 'error')
+  const wrong = mock([profile(url, 'another')])
+  await assert.rejects(wrong.refreshLinkedInPhoto(account), /member changed/)
+  assert.equal(wrong.calls.length, 1)
+  for (const invalid of [
+    undefined,
+    url.replace('https:', 'http:'),
+    url.replace('.com/', '.com.example/'),
+    url.replace('media.', 'user@media.'),
+    url.replace('profile-displayphoto-', 'other-'),
+  ]) {
+    const bad = mock([profile(invalid)])
+    assert.equal(await bad.refreshLinkedInPhoto(account), null)
+    assert.equal(bad.calls.length, 1)
+  }
+  for (const response of [
+    new Response('invalid image'),
+    new Response(jpeg, { headers: { 'content-length': '2000001' } }),
+    new Response(null, { status: 403 }),
+  ]) {
+    const bad = mock([
+      Response.json({ access_token: 'example-member', expires_in: 5184000 }),
+      profile(url),
+      response,
+    ])
+    const { identity } = await bad.exchange(linked)
+    assert.equal(identity.id, li.identity.id)
+    assert.equal(identity.photo, undefined)
+  }
+})
