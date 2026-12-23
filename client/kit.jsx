@@ -30,7 +30,8 @@ export async function api(path, body) {
   if (!res.ok) throw Object.assign(new Error(result.error || 'Request failed'), { status: res.status })
   return result
 }
-export const acct = (state, id) => state.accounts.find((a) => a.id === id)
+export const acct = (state, id) =>
+  state.accounts.find((a) => a.id === id) ?? state.removedBrowsers?.find((a) => a.id === id)
 export const parts = ({ title, tags, planAt, targets }) => ({ title, tags, targets, planAt })
 export const label = (d) => d.title || d.targets[0].posts[0].text.slice(0, 55) || 'Untitled draft'
 export const tabOf = (d) =>
@@ -64,6 +65,7 @@ export function Mark({ platform = 'x', size = 15 }) {
   )
 }
 export function Avatar({ a, size = 36, badge = false }) {
+  const [failed, setFailed] = React.useState(null)
   const plane = a.handle === '@paperplane',
     sun = a.handle === '@sundial'
   return (
@@ -71,7 +73,9 @@ export function Avatar({ a, size = 36, badge = false }) {
       className={'avatar tone' + (a.id % 6)}
       style={{ width: size, height: size, fontSize: size * 0.36 }}
     >
-      {plane ? (
+      {a.photo && failed !== a.photo ? (
+        <img className="profilePhoto" src={a.photo} alt="" onError={() => setFailed(a.photo)} />
+      ) : plane ? (
         <Send size={size * 0.55} fill="#fff" strokeWidth={1.4} />
       ) : sun ? (
         <Sun size={size * 0.64} />

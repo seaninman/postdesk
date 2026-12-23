@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import sharp from 'sharp'
 import { chromium } from 'playwright-core'
 import { createApp } from '../server/http.mjs'
 import { Store, random } from '../server/store.mjs'
@@ -23,12 +24,15 @@ const ownerPassword = random()
 const sends = []
 const accessToken = random()
 let activeHandle = 'wrong_account'
+const photo = await sharp({ create: { width: 50, height: 50, channels: 3, background: 'red' } })
+  .webp()
+  .toBuffer()
 const providers = {
   configured: (p) => p === 'x',
   authorize: ({ redirectUri, state }) =>
     redirectUri + '?state=' + encodeURIComponent(state) + '&code=fixture',
   exchange: async () => ({
-    identity: { id: '300', handle: '@' + activeHandle, name: 'South' },
+    identity: { id: '300', handle: '@' + activeHandle, name: 'South', photo },
     tokens: { accessToken, expiresAt: Date.now() + 3600000 },
   }),
   publish: async (data) => {
@@ -90,11 +94,27 @@ try {
   activeHandle = 'south_test'
   await connect()
   await dialog.getByText(/@south_test · API/).waitFor()
+  const avatar = dialog.locator('img.profilePhoto')
+  await avatar.evaluate((img) => img.decode())
+  assert.equal(await avatar.evaluate((img) => img.naturalWidth), 50)
+  assert.equal((await fetch(origin + store.accounts()[1].photo)).status, 401)
+  await click('Remove browser profile @south_test')
+  await dialog.getByText(/Move 1 draft to/).waitFor()
+  await click('Cancel')
+  assert.equal(store.accounts().length, 2)
   await click('Review API delivery')
   await click('Enable API delivery')
   await click('Switch this draft to the API profile')
-  await dialog.getByText(/@south_test · API/).click()
-  await click('Apply destinations')
+  await dialog.getByText(/@south_test · API/).waitFor()
+  await click('Close')
+  await click('Accounts')
+  await click('Remove browser profile @south_test')
+  await click('Move drafts and remove')
+  await page.getByText('Browser profile removed').waitFor()
+  assert.equal(store.accounts().length, 1)
+  assert.equal(store.drafts()[0].status, 'draft')
+  assert.equal(store.drafts()[0].targets[0].accountId, store.accounts()[0].id)
+  await page.locator('article img.profilePhoto').first().evaluate((img) => img.decode())
   await click('Add video')
   await dialog.locator('input[type=file]').setInputFiles(clip)
   await dialog.locator('video').evaluate((v) => v.play())

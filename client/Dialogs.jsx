@@ -3,8 +3,12 @@ import { DateTime } from 'luxon'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers } from 'lucide-react'
 import { api, acct, Avatar, Mark, fmt, Modal, hasVideo, PostMedia, Reference, empty } from './kit'
 import { DeliveryChoice } from './Handoff'
+// Consumer keys commonly have this shape. X may change formats, so allow
+// an explicit override and never treat a length check as proof of validity.
+const resemblesConsumerKey = (v) => /^[A-Za-z0-9]{25}$/.test(v || '')
 const titles = {
   scope: 'Switch account',
+  removeBrowser: 'Remove browser profile?',
   accounts: 'Accounts',
   connect: 'Add account',
   xapp: 'X API setup',
@@ -175,6 +179,7 @@ export function Dialogs({
   const [ids, setIds] = useState(kind === 'destinations' ? d.targets.map((t) => t.accountId) : [])
   const [platform, network] = useState(value?.platform || 'x')
   const [xMethod, setXMethod] = useState('api')
+  const [keyWarning, setKeyWarning] = useState(false)
   const browserProfile = acct(state, value?.browserId)
   const method = platform === 'x' ? xMethod : 'api'
   const usesApi = state.live && method === 'api'
@@ -252,6 +257,40 @@ export function Dialogs({
       )}
     </button>
   )
+  const removing = kind === 'removeBrowser' ? acct(state, value) : null
+  const affected = removing
+    ? state.drafts.filter(
+        (d) => d.status !== 'posted' && d.targets.some((t) => t.accountId === removing.id),
+      )
+    : []
+  const destination =
+    removing &&
+    accounts.find(
+      (a) =>
+        a.platform === 'x' &&
+        a.method === 'api' &&
+        a.handle.toLowerCase() === removing.handle.toLowerCase(),
+    )
+  const removalBlock =
+    removing &&
+    (state.agents.some((agent) => agent.accountIds.includes(removing.id))
+      ? 'Revoke active agent grants for this browser profile first. No access transfers to the API profile.'
+      : affected.some((d) => d.status !== 'draft')
+        ? 'Finish pending handoffs and restore archived drafts for this profile first.'
+        : affected.length && !destination
+          ? 'Move these drafts to another destination or connect the matching X API account first.'
+          : null)
+  const credentialWarning = keyWarning && (
+    <div role="alert">
+      <div className="note warn">
+        This looks like an X API Key. Under User authentication settings, enable OAuth 2.0 for a Web App.
+        Copy the Client ID and Client Secret from the OAuth 2.0 section of Keys and Tokens.
+      </div>
+      <label className="check">
+        <input type="checkbox" name="verifiedOAuth" />I verified these are OAuth 2.0 credentials.
+      </label>
+    </div>
+  )
   const restricted = d?.targets.some(
     (t) => state.live && ((t.quoteId && !state.quotes) || (t.replyTo && !state.replies)),
   )
@@ -280,13 +319,24 @@ export function Dialogs({
             </p>
           )}
           {kind === 'choose' && <p>Choose a profile for this draft. API profiles can also cross-post.</p>}
-          {accounts.map((a) =>
-            accountRow(
-              a,
-              () => (kind === 'choose' ? newDraft(value, a.id) : scope(a.id)),
-              accountId === a.id,
-            ),
-          )}
+          {accounts.map((a) => (
+            <div key={a.id} className="managedAccount">
+              {accountRow(
+                a,
+                () => (kind === 'choose' ? newDraft(value, a.id) : scope(a.id)),
+                accountId === a.id,
+              )}
+              {state.live && kind === 'accounts' && a.method === 'browser' && (
+                <button
+                  className="removeBrowser"
+                  onClick={() => open('removeBrowser', a.id)}
+                  aria-label={'Remove browser profile ' + a.handle}
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          ))}
           <button className="btn secondary full" onClick={() => open('connect')}>
             <Plus size={16} />
             Add account
@@ -307,11 +357,56 @@ export function Dialogs({
           )}
         </>
       )}
+      {removing && (
+        <>
+          <div className="row">
+            <Avatar a={removing} badge />
+            <strong>{removing.handle} · Browser</strong>
+          </div>
+          <p>
+            This removes the local profile from the account list. Your X account, API connection and
+            published history stay intact.
+          </p>
+          {removalBlock ? (
+            <div className="note warn">{removalBlock}</div>
+          ) : (
+            <>
+              {affected.length > 0 && (
+                <div className="note">
+                  Move {affected.length} {affected.length === 1 ? 'draft' : 'drafts'} to{' '}
+                  {destination.handle} · API (ID {destination.id}). Nothing will be scheduled or
+                  published.
+                </div>
+              )}
+              <p>
+                To restore the browser profile, add its handle again. Moved drafts stay with the API
+                profile.
+              </p>
+              {action(affected.length ? 'Move drafts and remove' : 'Remove browser profile', async () => {
+                await api('/api/remove-browser', {
+                  id: removing.id,
+                  destination: destination?.id,
+                  reviewed: affected.map(({ id, version }) => ({ id, version })),
+                })
+                await reload()
+                close()
+                notify('Browser profile removed')
+              })}
+            </>
+          )}
+          <button className="btn secondary full" disabled={busy} onClick={() => open('accounts')}>
+            Cancel
+          </button>
+        </>
+      )}
       {kind === 'connect' && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            const body = Object.fromEntries(new FormData(e.currentTarget))
+            const form = new FormData(e.currentTarget)
+            const verified = form.has('verifiedOAuth')
+            form.delete('verifiedOAuth')
+            const body = Object.fromEntries(form)
             run(async () => {
               const result = await api('/api/connect', {
                 ...body,
@@ -320,6 +415,14 @@ export function Dialogs({
                 browserId: platform === 'x' && usesApi ? browserProfile?.id : undefined,
               })
               if (result.link) {
+                if (
+                  platform === 'x' &&
+                  !verified &&
+                  resemblesConsumerKey(new URL(result.link).searchParams.get('client_id'))
+                ) {
+                  setKeyWarning(true)
+                  return
+                }
                 location.assign(result.link)
                 return
               }
@@ -335,14 +438,25 @@ export function Dialogs({
                 type="button"
                 key={p}
                 className={platform === p ? 'selected' : ''}
-                onClick={() => network(p)}
+                onClick={() => {
+                  setKeyWarning(false)
+                  network(p)
+                }}
               >
                 <Mark platform={p} />
                 {p === 'x' ? 'X' : 'LinkedIn'}
               </button>
             ))}
           </div>
-          {state.live && platform === 'x' && <DeliveryChoice method={xMethod} select={setXMethod} />}
+          {state.live && platform === 'x' && (
+            <DeliveryChoice
+              method={xMethod}
+              select={(next) => {
+                setKeyWarning(false)
+                setXMethod(next)
+              }}
+            />
+          )}
           {usesApi ? (
             <>
               {platform === 'x' && browserProfile && (
@@ -362,6 +476,12 @@ export function Dialogs({
                 </button>
               ) : (
                 <p>Configure the provider credentials on the server and restart Postdesk.</p>
+              )}
+              {platform === 'x' && credentialWarning}
+              {platform === 'x' && state.providers.x.configured && state.canSetX && (
+                <button type="button" className="btn secondary full" onClick={() => open('xapp', value)}>
+                  Edit X API credentials
+                </button>
               )}
               {platform === 'linkedin' && <code>{state.providers[platform].callback}</code>}
             </>
@@ -393,11 +513,14 @@ export function Dialogs({
           onSubmit={(e) => {
             e.preventDefault()
             const data = new FormData(e.currentTarget)
+            const clientId = data.get('id').trim(),
+              clientSecret = data.get('secret').trim()
+            if (resemblesConsumerKey(clientId) && !data.has('verifiedOAuth')) {
+              setKeyWarning(true)
+              return
+            }
             run(async () => {
-              await api('/api/x-app', {
-                clientId: data.get('id').trim(),
-                clientSecret: data.get('secret').trim(),
-              })
+              await api('/api/x-app', { clientId, clientSecret })
               await reload()
               open('connect', value)
               notify('X app saved. Authorize each profile separately.')
@@ -415,15 +538,27 @@ export function Dialogs({
           <code>{state.providers.x.callback}</code>
           {state.canSetX ? (
             <>
+              <p>
+                Use the <strong>OAuth 2.0</strong> pair under Keys and Tokens. The API Key, API Key Secret
+                and Bearer Token are separate credentials.
+              </p>
               <label>
                 Client ID
-                <input name="id" required maxLength={2048} autoComplete="off" spellCheck="false" />
+                <input
+                  onChange={() => setKeyWarning(false)}
+                  name="id"
+                  required
+                  maxLength={2048}
+                  autoComplete="off"
+                  spellCheck="false"
+                />
               </label>
               <label>
                 Client secret
                 <input
                   type="password"
                   name="secret"
+                  onChange={() => setKeyWarning(false)}
                   required
                   maxLength={2048}
                   autoComplete="new-password"
@@ -433,6 +568,7 @@ export function Dialogs({
                 Postdesk encrypts these credentials locally. Saving them makes no requests to X. Set a
                 spending limit in X before connecting.
               </p>
+              {credentialWarning}
               <button disabled={busy} className="btn primary full">
                 Save X app
               </button>

@@ -72,6 +72,8 @@ export class Store {
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON;
    CREATE TABLE IF NOT EXISTS config(name TEXT PRIMARY KEY,value TEXT NOT NULL);
    CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,platform TEXT,remote TEXT,name TEXT,handle TEXT,secret BLOB,slots TEXT DEFAULT '["09:00","15:00"]',UNIQUE(platform,remote));
+   CREATE TABLE IF NOT EXISTS accountPhotos(account INTEGER PRIMARY KEY REFERENCES accounts(id),revision TEXT NOT NULL,bytes BLOB NOT NULL);
+   CREATE TABLE IF NOT EXISTS removedBrowsers(account INTEGER PRIMARY KEY REFERENCES accounts(id));
    CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY,name TEXT,digest TEXT UNIQUE,accountIds TEXT,revoked INTEGER DEFAULT 0);
    CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY,agent INTEGER,mime TEXT,alt TEXT,bytes BLOB);
    CREATE TABLE IF NOT EXISTS videoChunks(media INTEGER REFERENCES media(id) ON DELETE CASCADE,part INTEGER,bytes BLOB NOT NULL,PRIMARY KEY(media,part)) WITHOUT ROWID;
@@ -118,12 +120,75 @@ export class Store {
       throw e
     }
   }
-  accounts() {
-    return this.all('SELECT id,platform,name,handle,slots,method FROM accounts ORDER BY id').map((a) => ({
+  accounts(removed = false) {
+    return this.all(
+      `SELECT a.id,a.platform,a.name,a.handle,a.slots,a.method,p.revision
+      FROM accounts a LEFT JOIN accountPhotos p ON p.account=a.id
+      LEFT JOIN removedBrowsers b ON b.account=a.id
+      WHERE b.account IS ${removed ? 'NOT NULL' : 'NULL'} ORDER BY a.id`,
+    ).map(({ revision, ...a }) => ({
       ...a,
+      ...(revision && { photo: '/api/photos/' + a.id + '?v=' + revision }),
       method: this.live ? a.method : 'demo',
       slots: JSON.parse(a.slots),
     }))
+  }
+  savePhoto(id, photo) {
+    check(Buffer.isBuffer(photo) && photo.length && photo.length < 100000, 'Invalid photo')
+    this.run(
+      'INSERT OR REPLACE INTO accountPhotos(account,revision,bytes) VALUES(?,?,?)',
+      id,
+      digest(photo).slice(0, 16),
+      photo,
+    )
+  }
+  removeBrowser(id, destination, reviewed) {
+    return this.tx(() => {
+      const profile = this.account(id)
+      check(this.live && profile.method === 'browser', 'Only browser profiles can be removed here.', 409)
+      check(
+        !this.agents().some((a) => a.accountIds.includes(id)),
+        'Revoke active agent grants for this browser profile first.',
+        409,
+      )
+      const items = this.drafts().filter(
+        (d) => d.status !== 'posted' && d.targets.some((t) => t.accountId === id),
+      )
+      check(
+        items.every((d) => d.status === 'draft' && d.targets.length === 1 && !d.receipts.length),
+        'Resolve pending handoffs and restore archived drafts first.',
+        409,
+      )
+      check(
+        Array.isArray(reviewed) &&
+          reviewed.length === items.length &&
+          items.every((d) => reviewed.some((r) => r?.id === d.id && r.version === d.version)),
+        'Drafts changed. Reopen Accounts and review the move.',
+        409,
+      )
+      if (items.length) {
+        const api = this.account(destination)
+        check(
+          api.method === 'api' &&
+            api.platform === 'x' &&
+            api.handle.toLowerCase() === profile.handle.toLowerCase(),
+          'Select the matching X API account.',
+          409,
+        )
+        for (const d of items) {
+          const { title, tags, planAt, targets } = d
+          const moved = this.update(
+            d.id,
+            { title, tags, planAt, targets: [{ ...targets[0], accountId: api.id }] },
+            d.version,
+          )
+          this.event(moved, 'moved from browser profile to X API')
+        }
+      }
+      // Retain the old ID and published history. Re-adding the handle restores the local profile.
+      this.run('INSERT INTO removedBrowsers(account) VALUES(?)', id)
+      return { moved: items.length }
+    })
   }
   account(id) {
     const a = this.accounts().find((x) => x.id === id)
@@ -140,6 +205,13 @@ export class Store {
     handle = '@' + handle.trim().replace(/^@/, '')
     // An OAuth grant is a separate identity even when the same handle is authorized later.
     // A manually entered handle must never become a token-bearing grant automatically.
+    const removed = this.accounts(true).find((a) => a.handle.toLowerCase() === handle.toLowerCase())
+    if (removed)
+      return this.tx(() => {
+        this.run('UPDATE accounts SET name=?,handle=? WHERE id=?', name.trim(), handle, removed.id)
+        this.run('DELETE FROM removedBrowsers WHERE account=?', removed.id)
+        return removed.id
+      })
     const result = this.run(
       "INSERT INTO accounts(platform,remote,name,handle,method) VALUES('x',?,?,?,'browser') ON CONFLICT(platform,remote) DO NOTHING",
       'browser:' + handle.toLowerCase(),
@@ -157,7 +229,7 @@ export class Store {
     check(!this.live || tokens?.accessToken, 'Missing provider authorization')
     check(!(platform === 'x' && String(identity.id).startsWith('browser:')), 'Invalid provider identity')
     const secret = seal(this.key, tokens || {}, platform + ':' + identity.id)
-    return this.get(
+    const id = this.get(
       `INSERT INTO accounts(platform,remote,name,handle,secret) VALUES(?,?,?,?,?)
   ON CONFLICT(platform,remote) DO UPDATE SET name=excluded.name,handle=excluded.handle,secret=excluded.secret RETURNING id`,
       platform,
@@ -166,6 +238,8 @@ export class Store {
       identity.handle,
       secret,
     ).id
+    if (platform === 'x' && identity.photo) this.savePhoto(id, identity.photo)
+    return id
   }
   slots(id, slots) {
     this.account(id)
@@ -536,7 +610,7 @@ export class Store {
               continue
             for (const t of other.targets)
               if (
-                this.account(t.accountId).platform === 'x' &&
+                this.get('SELECT platform FROM accounts WHERE id=?', t.accountId)?.platform === 'x' &&
                 t.posts.some((p) => texts.has(clean(p.text)))
               )
                 check(false, 'Duplicate X content. Write a distinct post for this account.', 409)

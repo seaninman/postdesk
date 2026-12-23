@@ -95,7 +95,7 @@ test('X PKCE authorization and identity use the same server-side OAuth client', 
   )
   assert.equal(token.body.get('code_verifier'), oauth.verifier)
   assert.equal(token.body.get('code'), oauth.code)
-  assert.equal(profile.url, 'https://api.x.com/2/users/me')
+  assert.equal(profile.url, 'https://api.x.com/2/users/me?user.fields=profile_image_url')
   assert.equal(profile.headers.Authorization, 'Bearer ' + fresh.accessToken)
 })
 
@@ -466,4 +466,26 @@ test('Provider refusals and upload errors stay sanitized and distinct from ambig
     (e) => e.uncertain === false && !e.message.includes('PRIVATE'),
   )
   assert.equal(api.calls.length, 1)
+})
+
+test('X OAuth retrieves the photo in the existing lookup, without sending OAuth tokens to the CDN', async () => {
+  const { default: sharp } = await import('sharp')
+  const png = await sharp({ create: { width: 60, height: 60, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer()
+  const url = 'https://pbs.twimg.com/profile_images/123/photo_normal.jpg'
+  const account = (photo) => [
+    Response.json({ access_token: 'test', expires_in: 7200 }),
+    Response.json({ data: { id: '12', name: 'Fixture', username: 'fixture', profile_image_url: photo } }),
+  ]
+  const api = mock([...account(url), new Response(png)])
+  const { identity } = await api.exchange({ ...oauth, platform: 'x' })
+  assert.equal((await sharp(identity.photo).metadata()).format, 'webp')
+  assert.equal(api.calls.length, 3)
+  assert.equal(api.calls[2].url, url)
+  assert.equal(api.calls[2].headers, undefined)
+  assert.equal(api.calls[2].redirect, 'error')
+  const other = mock(account('https://pbs.twimg.com.example.org/profile_images/12/test.jpg'))
+  assert.equal((await other.exchange({ ...oauth, platform: 'x' })).identity.photo, undefined)
+  assert.equal(other.calls.length, 2)
 })

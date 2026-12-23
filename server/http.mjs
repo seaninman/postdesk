@@ -276,6 +276,7 @@ export function createApp({
           deliveryLocked,
           canSetX: !!saveX,
           accounts: store.accounts(),
+          removedBrowsers: store.accounts(true),
           agents: store.agents(),
           drafts: store.drafts(),
           zone: store.zone,
@@ -291,6 +292,17 @@ export function createApp({
           quotes: store.quotes,
         })
       if (media && read) return await serveMedia(store, Number(media[1]), req, res)
+      const avatar = /^\/api\/photos\/([1-9]\d*)$/.exec(path)
+      if (read && avatar) {
+        const row = store.get(
+          'SELECT bytes FROM accountPhotos WHERE account=? AND revision=?',
+          Number(avatar[1]),
+          url.searchParams.get('v'),
+        )
+        check(row, 'Profile photo unavailable', 404)
+        res.writeHead(200, { 'Content-Type': 'image/webp' })
+        return res.end(row.bytes)
+      }
       if (read && path === '/api/slot') {
         const ids = (url.searchParams.get('ids') || '').split(',').map(Number)
         ids.forEach((i) => store.account(i))
@@ -328,6 +340,8 @@ export function createApp({
           store.revoke(id)
           return send({ ok: true })
         }
+        if (path === '/api/remove-browser')
+          return send(store.removeBrowser(id, body.destination, body.reviewed))
         if (path === '/api/x-app') {
           check(live && saveX, 'X credentials are managed by the server.', 403)
           check(

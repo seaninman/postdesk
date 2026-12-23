@@ -13,6 +13,10 @@ For an ordinary post or a reply, select a single X destination and use **Review 
 
 If the browser blocked the window, allow pop-ups for the Postdesk origin. If you closed the review dialog, find the pending item under **Drafts → Confirm X post**. Check the profile before retrying to avoid a duplicate. Choose **Open X again** to finish posting or **Return to draft** to resume editing.
 
+## Browser profile removal
+
+Choose **Accounts → Remove** next to a browser profile. If editable drafts remain, confirm **Move drafts and remove** to move them to the same X handle’s API profile. This keeps them as drafts. If there is no matching profile, change the destinations first. Resolve any pending browser handoffs, restore archived drafts and revoke any active grants for this browser profile before removing it. Published history stays attached to the old local ID. Adding the browser handle again restores the profile without moving drafts back or restoring revoked access.
+
 ## API publishing
 
 The server uses the official X and LinkedIn APIs for unattended schedules, direct API delivery and LinkedIn member posts. No credentials or permissions transfer from another scheduler. Provider tests use simulated responses only.
@@ -38,7 +42,11 @@ Register the exact callback used by the running server in each provider's app se
 
 ### X
 
+If X shows **Something went wrong** before asking for consent, check the saved credential type and callback first. In the [X Developer Console](https://console.x.com/), select the app, configure **User authentication settings** for a Web App and register the exact callback shown by Postdesk. Under **Keys and Tokens** find the **OAuth 2.0 Client ID and Client Secret**. The API Key and API Key Secret belong to a different flow. Replace both fields together in **Workspace settings → X API setup**, then start a fresh connection. Postdesk warns when a value resembles an API Key. This format check cannot verify credentials with X.
+
 Use the [X Developer Console](https://docs.x.com/fundamentals/developer-portal) to configure an OAuth 2.0 confidential client with read and write access. Postdesk uses [authorization code with PKCE](https://docs.x.com/fundamentals/authentication/oauth-2-0/user-access-token) and requests `tweet.read tweet.write users.read media offline.access`. X now lists [media as the upload scope](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code). The application obtains the account ID and handle from [the authenticated user endpoint](https://docs.x.com/x-api/users/get-my-user).
+
+Postdesk requests `profile_image_url` during the existing OAuth identity lookup. It downloads the image from X’s image host without forwarding the account token, then keeps a small copy in the workspace database. Displaying the profile or opening Analyze uses no additional X API reads. Use **Add account** to reauthorize an existing API profile if its picture changes. Reauthorization includes a potentially billable user lookup. Browser profiles use initials.
 
 Every X profile gets a separate grant under the same developer app. Switch to the right profile on X before each authorization. Connecting a previously linked identity renews that grant. Reauthorize when access is revoked or refresh fails.
 

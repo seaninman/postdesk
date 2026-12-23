@@ -115,9 +115,12 @@ export function Sidebar({
           <Avatar a={account} size={25} badge />
         ) : (
           <span className="stack" aria-hidden="true">
-            {state.accounts.slice(0, 3).map((a) => (
-              <Avatar key={a.id} a={a} size={24} />
-            ))}
+            {[...state.accounts]
+              .sort((a, b) => Number(!!b.photo) - Number(!!a.photo))
+              .slice(0, 3)
+              .map((a) => (
+                <Avatar key={a.id} a={a} size={24} />
+              ))}
             {!state.accounts.length && <Layers size={17} />}
           </span>
         )}

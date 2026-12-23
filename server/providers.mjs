@@ -1,3 +1,4 @@
+import { xPhoto } from './photos.mjs'
 import { createHash } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -186,6 +187,13 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
     return result
   }
 
+  async function xUser(tokens) {
+    const profile = await request('Account lookup', X + '/users/me?user.fields=profile_image_url', {
+      headers: { Authorization: 'Bearer ' + tokens.accessToken },
+    })
+    return profile?.data
+  }
+
   async function exchange({ platform, redirectUri, code, verifier }) {
     const x = platform === 'x'
     validate(typeof code === 'string' && code, 'Missing authorization code.')
@@ -196,10 +204,11 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       fields.code_verifier = verifier
     }
     const tokens = await tokenRequest(platform, fields)
-    const profile = await request('Account lookup', x ? X + '/users/me' : LI + '/v2/userinfo', {
-      headers: { Authorization: 'Bearer ' + tokens.accessToken },
-    })
-    const user = x ? profile?.data : profile
+    const user = x
+      ? await xUser(tokens)
+      : await request('Account lookup', LI + '/v2/userinfo', {
+          headers: { Authorization: 'Bearer ' + tokens.accessToken },
+        })
     const id = x ? user?.id : user?.sub
     const name = (typeof user?.name === 'string' && user.name.trim()) || (x ? user?.username : null)
     validate(
@@ -210,7 +219,11 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
         (!x || (typeof user.username === 'string' && /^\w{1,15}$/.test(user.username))),
       'Provider returned an incomplete identity. Check the profile scopes and reconnect.',
     )
-    return { identity: { id, name, handle: x ? '@' + user.username : name }, tokens }
+    const photo = x ? await xPhoto(user.profile_image_url, fetchImpl) : null
+    return {
+      identity: { id, name, handle: x ? '@' + user.username : name, ...(photo && { photo }) },
+      tokens,
+    }
   }
 
   async function refresh({ platform, tokens }) {
@@ -440,5 +453,5 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
     return { id, url: 'https://www.linkedin.com/feed/update/' + id + '/' }
   }
 
-  return { configured, authorize, exchange, refresh, publish }
+  return { configured, authorize, exchange, refresh, publish, xUser }
 }

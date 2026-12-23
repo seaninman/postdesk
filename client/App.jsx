@@ -57,6 +57,7 @@ function App() {
     const next = await api('/api/state')
     if (seq !== generation.current || pending.current || flight.current) return
     setState(next)
+    setScope((id) => (id && !next.accounts.some((a) => a.id === id) ? null : id))
     if (initial) {
       setActive(first(next, 'Drafts', null))
       requireLogin(false)
@@ -337,7 +338,7 @@ function App() {
     setTab,
     select,
     navigate,
-    open,
+    open: guardedOpen,
     newDraft,
     visible,
     toggle: () => showSide(false),
