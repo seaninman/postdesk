@@ -325,10 +325,14 @@ export function Editor({
                     />
                     {draft && (
                       <div className="tools">
-                        {p.mediaIds.length < 4 &&
+                        {state.mediaEnabled !== false &&
+                          p.mediaIds.length < 4 &&
                           !hasVideo(state, p) &&
                           icon(ImagePlus, 'Add image', () => open('media', i))}
-                        {x && !p.mediaIds.length && icon(Video, 'Add video', () => open('video', i))}
+                        {state.mediaEnabled !== false &&
+                          x &&
+                          !p.mediaIds.length &&
+                          icon(Video, 'Add video', () => open('video', i))}
                         {x &&
                           i === 0 &&
                           icon(MessageSquareReply, 'Reply, quote or add disclosures', () =>

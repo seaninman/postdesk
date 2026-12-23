@@ -1,0 +1,217 @@
+import { Store } from '../server/store.mjs'
+import { migrate } from '../scripts/cloud-migrate.mjs'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { build } from 'esbuild'
+
+const origin = 'https://workspace.example'
+const cfg = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
+const bundled = await build({
+  entryPoints: [cfg.main],
+  write: false,
+  bundle: true,
+  format: 'esm',
+  platform: 'neutral',
+  mainFields: ['module', 'main'],
+  conditions: ['workerd', 'worker', 'browser'],
+  external: ['cloudflare:*', 'node:*', 'punycode'],
+})
+const script = bundled.outputFiles[0].text
+const random = () => randomBytes(32).toString('base64')
+
+function fixture(t, outboundService = () => new Response(null, { status: 403 })) {
+  const folder = mkdtempSync(join(tmpdir(), 'postdesk-workerd-'))
+  const bindings = { OWNER_PASSWORD: random(), WORKSPACE_KEY: random(), PUBLIC_ORIGIN: origin }
+  let runtime,
+    cookie = ''
+  async function start(overrides = {}) {
+    await runtime?.dispose()
+    runtime = new Miniflare(
+      convertV4MiniflareOptions({
+        resourcePersistencePath: folder,
+        workers: [
+          {
+            name: 'app',
+            compatibilityDate: cfg.compatibility_date,
+            compatibilityFlags: cfg.compatibility_flags,
+            modules: true,
+            script,
+            bindings: { ...bindings, ...overrides },
+            r2Buckets: ['MEDIA'],
+            durableObjects: { WORKSPACE: { className: 'Workspace', useSQLite: true } },
+            outboundService,
+          },
+        ],
+      }),
+    )
+  }
+  t.after(async () => {
+    await runtime?.dispose()
+    rmSync(folder, { force: true, recursive: true })
+  })
+  async function request(path, data, status = 200, agent) {
+    const headers = agent
+      ? { authorization: 'Bearer ' + agent }
+      : { cookie, origin, 'x-postdesk': 'owner' }
+    headers.host = new URL(origin).host
+    if (data) headers['Content-Type'] = 'application/json'
+    const res = await runtime.dispatchFetch(origin + path, {
+      headers,
+      redirect: 'manual',
+      method: data ? 'POST' : 'GET',
+      body: data ? JSON.stringify(data) : undefined,
+    })
+    if (res.headers.has('Set-Cookie')) cookie = res.headers.get('Set-Cookie').split(';')[0]
+    assert.equal(res.status, status, path + ' returned ' + res.status)
+    if (status === 303) return res.headers.get('Location')
+    return res.json()
+  }
+  const login = () => request('/api/login', { password: bindings.OWNER_PASSWORD })
+  return {
+    start,
+    request,
+    login,
+    bindings,
+    folder,
+    dispatch: (...args) => runtime.dispatchFetch(...args),
+    read: (path, headers) => runtime.dispatchFetch(origin + path, { headers: { cookie, ...headers } }),
+  }
+}
+
+test('workerd checks owner, scoped drafts, encrypted settings and persistence across restart', async (t) => {
+  const { start, request, login } = fixture(t)
+  await start()
+  await request('/api/state', null, 401)
+  await login()
+  assert.equal((await request('/api/state')).paused, true)
+  const { id } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Fixture',
+    handle: '@fixture',
+  })
+  assert.equal(id, 1)
+  const { token } = await request('/api/grant', { accountIds: [id], name: 'Test writer' })
+  assert.ok(token)
+  const draft = await request(
+    '/v2/social-sets/1/drafts',
+    { platforms: { x: { posts: [{ text: 'Cloud draft' }] } } },
+    200,
+    token,
+  )
+  assert.equal(draft.status, 'draft')
+  await request('/api/state', null, 403, token)
+  await start()
+  const state = await request('/api/state')
+  assert.equal(state.drafts[0].targets[0].posts[0].text, 'Cloud draft')
+  assert.equal(state.mediaEnabled, false)
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const gone = await request('/api/change', { id: draft.id, version: draft.version, action: 'trash' })
+  assert.equal(gone.status, 'trashed')
+  await request('/api/change', { id: draft.id, version: gone.version, action: 'purge' })
+  await start()
+  assert.equal((await request('/api/state')).providers.x.configured, true)
+  assert.equal((await request('/api/state')).drafts.length, 0)
+  await start({ OWNER_PASSWORD: random() })
+  await request('/api/state', null, 401)
+  await start({ WORKSPACE_KEY: random() })
+  await request('/api/state', null, 503)
+})
+test('approved jobs survive a restart and alarms deliver once to an isolated X stub', async (t) => {
+  const writes = []
+  const { start, request, login } = fixture(t, async (req) => {
+    const path = new URL(req.url).pathname
+    if (path === '/2/oauth2/token') return Response.json({ access_token: random(), expires_in: 7200 })
+    if (path === '/2/users/me')
+      return Response.json({ data: { name: 'Test', username: 'example', id: '54321' } })
+    if (path === '/2/tweets') {
+      writes.push(await req.json())
+      return Response.json({ data: { id: '98765' } })
+    }
+    return new Response(null, { status: 403 })
+  })
+  await start()
+  await login()
+  await request('/api/x-app', { clientId: random(), clientSecret: random() })
+  const { link } = await request('/api/connect', { platform: 'x' })
+  const state = new URL(link).searchParams.get('state')
+  await start()
+  const callback = '/oauth/x/callback?code=fixture&state=' + state
+  assert.equal(await request(callback, null, 303), '/?connection=success')
+  await request(callback, null, 403)
+  await request('/api/delivery', { enabled: true })
+  const { id, version } = await request('/api/create', {
+    data: { targets: [{ accountId: 1, posts: [{ text: 'Cloud test' }] }] },
+  })
+  assert.equal(writes.length, 0)
+  const at = new Date(Date.now() + 1100).toISOString()
+  await request('/api/change', { id, version, action: 'approve', at })
+  await start()
+  for (let n = 0; n < 60 && !writes.length; n++) await new Promise((resolve) => setTimeout(resolve, 100))
+  const posted = (await request('/api/state')).drafts[0]
+  assert.equal(posted.status, 'posted')
+  assert.equal(posted.receipts[0].id, '98765')
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].text, 'Cloud test')
+})
+
+test('offline migration commits metadata and private R2 bytes, then disables import', async (t) => {
+  const { start, request, login, bindings, folder, dispatch, read } = fixture(t)
+  const snapshot = join(folder, 'source.sqlite')
+  const store = new Store({
+    path: snapshot,
+    key: Buffer.from(bindings.WORKSPACE_KEY, 'base64'),
+    live: true,
+  })
+  const accountId = store.connect(
+    'x',
+    { id: '456', handle: '@author', name: 'Test' },
+    { accessToken: random() },
+  )
+  const image = randomBytes(2_300_000)
+  const { id } = store.insertImage(image, 'image/png', 'Test')
+  store.create({ targets: [{ accountId, posts: [{ text: 'Private draft', mediaIds: [id] }] }] })
+  store.db.close()
+  const token = random()
+  await start({ MIGRATION_TOKEN: token, POSTDESK_PAUSED: 'true' })
+  await request('/api/state', null, 404)
+  const receipt = await migrate({ snapshot, origin, token, fetchImpl: dispatch })
+  assert.deepEqual(receipt, { accounts: 1, media: 1, drafts: 1 })
+  await start()
+  await request('/_migration', {}, 404)
+  await request('/api/media/' + id, null, 401)
+  await login()
+  const state = await request('/api/state')
+  assert.equal(state.paused, true)
+  assert.equal(state.accounts[0].handle, '@author')
+  assert.equal(state.drafts.length, 1)
+  const res = await read('/api/media/' + id, { Range: 'bytes=17-52' })
+  assert.equal(res.status, 206)
+  assert.ok(Buffer.from(await res.arrayBuffer()).equals(image.subarray(17, 53)))
+  const d = state.drafts[0]
+  const gone = await request('/api/change', { id: d.id, version: d.version, action: 'trash' })
+  await request('/api/change', { id: d.id, version: gone.version, action: 'purge' })
+  await request('/api/media/' + id, null, 404)
+})
+
+test('the button deployment fails closed with missing secrets and rejects alternate origins', async (t) => {
+  const { start, dispatch } = fixture(t)
+  const hosted = 'https://postdesk.fixture.workers.dev/api/setup'
+  await start({ PUBLIC_ORIGIN: '', OWNER_PASSWORD: '' })
+  assert.equal((await dispatch(hosted)).status, 503)
+  await start({ PUBLIC_ORIGIN: '', WORKSPACE_KEY: '' })
+  assert.equal((await dispatch(hosted)).status, 503)
+  await start({ PUBLIC_ORIGIN: '' })
+  const setup = await dispatch(hosted)
+  assert.equal(setup.status, 200)
+  assert.equal((await setup.json()).required, false)
+  assert.equal((await dispatch('https://other.fixture.workers.dev/api/setup')).status, 404)
+  assert.equal((await dispatch('http://postdesk.fixture.workers.dev/api/setup')).status, 404)
+  await start()
+  assert.equal((await dispatch(hosted)).status, 404)
+})

@@ -2,6 +2,12 @@
 
 Postdesk is designed for a single owner on a trusted host. Keep the service private. An open-source codebase does not make a running workspace suitable for anonymous public access or multiple tenants.
 
+## Cloudflare deployments
+
+Follow the [Cloudflare guide](docs/cloudflare.md). Protect the canonical hostname with Access, disable alternate hostnames and keep the R2 bucket private. Use one deployment per owner. Keep provider settings, migration keys, the workspace key and owner password out of build variables, Git, screenshots and logs. Grant deployment rights only to trusted maintainers. Anyone able to change production Worker code can access its secrets. Disable preview deployments and review changes before deploying them to the workspace.
+
+Cloudflare requires an owner password secret from the start. It stores session identifiers as digests and shows each new writer token once. On sign-out the session is removed. Restarting the Worker preserves valid sessions. Change the owner password to invalidate existing sessions. The Node server instructions below apply to local installations.
+
 ## Report a vulnerability
 
 Use the repository's **Security → Report a vulnerability** option if available. If the repository has no private reporting option, contact the maintainer privately through a channel listed on their [GitHub profile](https://github.com/seaninman). If no private channel is listed, request one in a public issue without including vulnerability details.

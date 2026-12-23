@@ -114,7 +114,10 @@ try {
   assert.equal(store.accounts().length, 1)
   assert.equal(store.drafts()[0].status, 'draft')
   assert.equal(store.drafts()[0].targets[0].accountId, store.accounts()[0].id)
-  await page.locator('article img.profilePhoto').first().evaluate((img) => img.decode())
+  await page
+    .locator('article img.profilePhoto')
+    .first()
+    .evaluate((img) => img.decode())
   await click('Add video')
   await dialog.locator('input[type=file]').setInputFiles(clip)
   await dialog.locator('video').evaluate((v) => v.play())
@@ -135,6 +138,47 @@ try {
   assert.equal(sends[0].tokens.accessToken, accessToken)
   assert.equal(sends[0].images[0].mime, 'video/mp4')
   assert.equal(sends[0].identity.handle, '@south_test')
+  // Simulate only the cloud grant response. Never touch the OS clipboard.
+  const oneTimeKey = random()
+  await page.route(origin + '/api/grant', (route) => route.fulfill({ json: { token: oneTimeKey } }))
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (value) => {
+          window.copied = value
+        },
+      },
+    })
+  })
+  await click('Agents')
+  await click('New agent')
+  await page.getByLabel('Agent name').fill('Sample writer')
+  await dialog.getByText(/@south_test · API/).click()
+  await click('Create draft-only key')
+  const field = dialog.getByLabel('Draft-only key')
+  assert.equal(await field.getAttribute('type'), 'password')
+  await click('Show key')
+  assert.equal(await field.getAttribute('type'), 'text')
+  await click('Hide key')
+  await click('Copy key')
+  await page.getByText('Key copied').waitFor()
+  assert.ok(await page.evaluate((key) => window.copied === key, oneTimeKey))
+  await click('Done')
+  await dialog.waitFor({ state: 'detached' })
+  assert.equal(await page.getByLabel('Draft-only key').count(), 0)
+  assert.ok(
+    await page.evaluate(
+      (key) =>
+        ![
+          document.body.innerHTML,
+          JSON.stringify(localStorage),
+          JSON.stringify(sessionStorage),
+          location.href,
+        ].some((v) => v.includes(key)),
+      oneTimeKey,
+    ),
+  )
+  console.log('Passed masked one-time cloud key handoff with a simulated clipboard')
   assert.deepEqual(errors, [])
   console.log(
     'Passed wrong-account protection, OAuth profile selection, delivery opt-in, MP4 preview and simulated API publishing',

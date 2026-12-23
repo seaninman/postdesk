@@ -13,7 +13,7 @@ Owner sessions expire after 12 hours or a server restart. You can sign out in wo
 
 ## Configuration
 
-No environment file is required for local browser publishing. To override defaults, copy `.env.example` to `.env`, restrict it to the service account and restart after changes. Keep secrets and workspace files outside version control and cloud-synced folders.
+No environment file is required for local browser publishing. To override defaults, copy `docs/local.env.example` to `.env`, restrict it to the service account and restart after changes. Keep secrets and workspace files outside version control and cloud-synced folders.
 
 | Variable              | Default           | Purpose                                                                                                                                                           |
 | --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

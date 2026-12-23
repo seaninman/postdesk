@@ -64,9 +64,10 @@ function checkMedia(images, x) {
   if (images.some((item) => item?.mime === 'video/mp4')) {
     validate(x, 'MP4 uploads are only available for X.')
     validate(images.length === 1, 'Attach one video without any other media.')
-    const { bytes, alt } = images[0]
+    const { bytes, alt, readRange, size } = images[0]
+    const length = bytes instanceof Uint8Array ? bytes.length : typeof readRange === 'function' ? size : 0
     validate(
-      bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= 100_000_000,
+      Number.isSafeInteger(length) && length > 0 && length <= 100_000_000,
       'Use an MP4 up to 100 MB.',
     )
     validate(alt == null || alt === '', 'Image descriptions cannot be applied to videos.')
@@ -88,7 +89,12 @@ function checkMedia(images, x) {
   }
 }
 
-export function createProviders({ env = process.env, fetchImpl = globalThis.fetch, wait = delay } = {}) {
+export function createProviders({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  wait = delay,
+  avatar,
+} = {}) {
   const nativeLinkedIn = env.LINKEDIN_NATIVE_PKCE === 'true'
   const linkedInVersion = env.LINKEDIN_VERSION || '202611'
 
@@ -219,7 +225,7 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
         (!x || (typeof user.username === 'string' && /^\w{1,15}$/.test(user.username))),
       'Provider returned an incomplete identity. Check the profile scopes and reconnect.',
     )
-    const photo = x ? await xPhoto(user.profile_image_url, fetchImpl) : null
+    const photo = x ? await xPhoto(user.profile_image_url, fetchImpl, avatar) : null
     return {
       identity: { id, name, handle: x ? '@' + user.username : name, ...(photo && { photo }) },
       tokens,
@@ -265,6 +271,7 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
   }
 
   async function uploadXVideo(video, headers) {
+    const length = video.bytes instanceof Uint8Array ? video.bytes.length : video.size
     const url = X + '/media/upload'
     const init = await request('X video initialization', url + '/initialize', {
       method: 'POST',
@@ -272,7 +279,7 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       body: JSON.stringify({
         media_type: video.mime,
         media_category: 'tweet_video',
-        total_bytes: video.bytes.length,
+        total_bytes: length,
       }),
     })
     const id = init?.data?.id
@@ -281,8 +288,20 @@ export function createProviders({ env = process.env, fetchImpl = globalThis.fetc
       'Invalid X video upload ID.',
     )
     const session = url + '/' + id
-    for (let offset = 0; offset < video.bytes.length; offset += SEGMENT_BYTES) {
-      const chunk = video.bytes.subarray(offset, offset + SEGMENT_BYTES)
+    for (let offset = 0; offset < length; offset += SEGMENT_BYTES) {
+      const size = Math.min(SEGMENT_BYTES, length - offset)
+      // Read R2 clips one X segment at a time. A 100 MB buffer and its Blob
+      // copies would exceed a Worker's memory limit.
+      let chunk
+      try {
+        chunk =
+          video.bytes instanceof Uint8Array
+            ? video.bytes.subarray(offset, offset + size)
+            : await video.readRange(offset, size)
+      } catch {
+        throw failure('Video read', false)
+      }
+      validate(chunk instanceof Uint8Array && chunk.length === size, 'Incomplete video segment.')
       const body = new FormData()
       body.set('segment_index', String(offset / SEGMENT_BYTES))
       body.set('media', new Blob([chunk], { type: video.mime }), 'chunk.mp4')

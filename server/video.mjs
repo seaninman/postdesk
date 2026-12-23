@@ -4,7 +4,10 @@ import { mkdtemp, open, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { check } from './store.mjs'
+
+function check(condition, message, status = 422) {
+  if (!condition) throw Object.assign(new Error(message), { status })
+}
 
 const probe = promisify(execFile)
 const maxBytes = 100_000_000
@@ -108,7 +111,7 @@ export async function uploadVideo(req, folder, persist) {
       }
       checkContainer(file.fd, size)
       await checkTracks(path)
-      return persist(file.fd, size)
+      return await persist(file.fd, size)
     } finally {
       await file.close()
     }

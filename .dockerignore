@@ -1,0 +1,13 @@
+**
+!package.json
+!package-lock.json
+!server/
+server/**
+!server/avatar.mjs
+!server/video.mjs
+!cloud/
+cloud/**
+!cloud/processor/
+cloud/processor/**
+!cloud/processor/processor.mjs
+!cloud/processor/Dockerfile

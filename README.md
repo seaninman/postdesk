@@ -6,9 +6,17 @@ Postdesk is a self-hosted editor for people managing several X accounts and a pe
 
 ![Postdesk editor showing a sample draft, account destinations and feed preview](docs/workspace.png)
 
+## Deploy to Cloudflare
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/seaninman/postdesk)
+
+The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. You still approve posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. Uploads and profile photos use the [optional media deployment](docs/cloudflare.md#enable-media) with R2 and a paid container.
+
+Already using Postdesk locally? Read the [migration guide](docs/migration.md) before opening a cloud workspace with a new encryption key.
+
 ## Run locally
 
-Use Node.js 22.16 or newer and npm. For MP4 support install FFmpeg with `ffprobe` on the server PATH. Run these commands on a trusted computer.
+Use Node.js 22.19 or newer and npm. For MP4 support install FFmpeg with `ffprobe` on the server PATH. Run these commands on a trusted computer.
 
 ```sh
 git clone https://github.com/seaninman/postdesk.git
@@ -65,7 +73,7 @@ Open **Trash** beside workspace settings in the sidebar. Select a draft and choo
 
 ## Give an agent a writing assignment
 
-Open **Agents**, create a writer, and grant only the accounts it needs. The server saves its key in a private file. Give the agent access to that file alone. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
+Open **Agents**, create a writer, and grant only the accounts it needs. Local installs save a private key file. Cloudflare shows the key once. Give each agent only its own key. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
 
 A writer can create drafts, upload media, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start the browser handoff or approve an API send.
 

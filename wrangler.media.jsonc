@@ -1,0 +1,60 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "postdesk",
+  "main": "./cloud/full.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "observability": {
+    "enabled": false
+  },
+  "secrets": {
+    "required": ["OWNER_PASSWORD", "WORKSPACE_KEY"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORKSPACE",
+        "class_name": "Workspace"
+      },
+      {
+        "name": "PROCESSOR",
+        "class_name": "MediaProcessor"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["Workspace"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["MediaProcessor"]
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "postdesk-media"
+    }
+  ],
+  "containers": [
+    {
+      "class_name": "MediaProcessor",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "processor": {
+          "dockerfile": "./cloud/processor/Dockerfile",
+          "build_context": "."
+        }
+      },
+      "observability": { "logs": { "enabled": false } }
+    }
+  ]
+}

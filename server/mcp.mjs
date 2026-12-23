@@ -46,8 +46,10 @@ function result(text, isError = false) {
   return { isError, content: [{ type: 'text', text }] }
 }
 
-export function makeMcp({ token, origin, fetchImpl = fetch }) {
+export function makeMcp({ token, origin, access, fetchImpl = fetch }) {
   const base = apiOrigin(origin)
+  if (access && (!base.startsWith('https://') || !access.id || !access.secret))
+    throw new Error('Cloudflare Access requires HTTPS and both service token files.')
   const mcp = new McpServer({ name: 'postdesk', version: '0.3.0' })
   async function request(path, { method = 'GET', query = {}, body, key } = {}) {
     const url = new URL(path, base)
@@ -55,6 +57,10 @@ export function makeMcp({ token, origin, fetchImpl = fetch }) {
       if (value !== undefined) url.searchParams.set(name, String(value))
     }
     const headers = { Authorization: `Bearer ${token}` }
+    if (access) {
+      headers['CF-Access-Client-Id'] = access.id
+      headers['CF-Access-Client-Secret'] = access.secret
+    }
     if (body) headers['Content-Type'] = 'application/json'
     if (key) headers['Idempotency-Key'] = key
     try {
@@ -159,14 +165,31 @@ export function makeMcp({ token, origin, fetchImpl = fetch }) {
   return mcp
 }
 
+async function credential(path) {
+  const value = (await readFile(path, 'utf8')).trim()
+  if (!/^[\x21-\x7e]{1,4096}$/.test(value)) throw new Error('Invalid credential file.')
+  return value
+}
+
+export async function mcpOptions(env) {
+  const origin = apiOrigin(env.POSTDESK_URL)
+  const token = await credential(env.POSTDESK_TOKEN_FILE)
+  const id = env.POSTDESK_ACCESS_CLIENT_ID_FILE
+  const secret = env.POSTDESK_ACCESS_CLIENT_SECRET_FILE
+  if (id == null && secret == null) return { origin, token }
+  if (!origin.startsWith('https://') || !id || !secret)
+    throw new Error('Cloudflare Access requires HTTPS and both service token files.')
+  return { origin, token, access: { id: await credential(id), secret: await credential(secret) } }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const token = (await readFile(process.env.POSTDESK_TOKEN_FILE, 'utf8')).trim()
-    if (!/^[\x21-\x7e]{1,4096}$/.test(token)) throw new Error()
-    const mcp = makeMcp({ token, origin: process.env.POSTDESK_URL })
+    const mcp = makeMcp(await mcpOptions(process.env))
     await mcp.connect(new StdioServerTransport())
   } catch {
-    console.error('Could not start Postdesk MCP. Check POSTDESK_TOKEN_FILE and POSTDESK_URL.')
+    console.error(
+      'Could not start Postdesk MCP. Check POSTDESK_URL, POSTDESK_TOKEN_FILE and any Cloudflare Access files.',
+    )
     process.exitCode = 1
   }
 }

@@ -1,8 +1,8 @@
-import sharp from 'sharp'
+import { avatar } from '#avatar'
 
 // Only X's image CDN can supply avatars. Authorizations are sent to the API
 // separately and are never forwarded to the image host.
-export async function xPhoto(url, fetchImpl = fetch) {
+export async function xPhoto(url, fetchImpl = fetch, transform = avatar) {
   if (
     typeof url !== 'string' ||
     !/^https:\/\/pbs\.twimg\.com\/(?:profile_images|sticky\/default_profile_images)\/[a-zA-Z0-9_/-]+\.(?:png|jpe?g|webp|gif)$/i.test(
@@ -23,9 +23,7 @@ export async function xPhoto(url, fetchImpl = fetch) {
       if (size > 2_000_000) return null
       chunks.push(chunk)
     }
-    const picture = sharp(Buffer.concat(chunks), { limitInputPixels: 4_000_000, failOn: 'warning' })
-    if (!['png', 'jpeg', 'webp', 'gif'].includes((await picture.metadata()).format)) return null
-    return await picture.resize(96, 96, { fit: 'cover', withoutEnlargement: true }).webp().toBuffer()
+    return await transform(Buffer.concat(chunks))
   } catch {
     // Profile photo failure must never invalidate a successful OAuth grant.
     return null

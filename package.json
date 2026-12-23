@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.16"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "build": "vite build",
@@ -13,7 +13,10 @@
     "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs",
     "mcp": "node server/mcp.mjs",
     "demo": "node server/demo.mjs",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "deploy": "wrangler deploy --config wrangler.jsonc",
+    "deploy:media": "wrangler deploy --config wrangler.media.jsonc",
+    "test:cloud": "node --test test/workerd.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
@@ -27,14 +30,23 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261217.1",
     "playwright-core": "^1.58.0",
     "prettier": "^3.8.0",
-    "vite": "^7.3.0"
+    "vite": "^7.3.0",
+    "wrangler": "^4.177.0"
   },
   "license": "MIT",
   "description": "Self-hosted social publishing for human reviewers and AI agents",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/seaninman/postdesk.git"
+  },
+  "imports": {
+    "#avatar": {
+      "workerd": "./cloud/media.mjs",
+      "default": "./server/avatar.mjs"
+    }
   }
 }

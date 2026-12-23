@@ -29,6 +29,7 @@ const titles = {
   settings: 'Workspace settings',
   history: 'Draft activity',
   file: 'Agent key saved',
+  token: 'Save the agent key',
   choose: 'New draft',
 }
 function imageData(file) {
@@ -182,6 +183,7 @@ export function Dialogs({
   const [platform, network] = useState(value?.platform || 'x')
   const [xMethod, setXMethod] = useState('api')
   const [keyWarning, setKeyWarning] = useState(false)
+  const [showKey, setShowKey] = useState(false)
   const browserProfile = acct(state, value?.browserId)
   const method = platform === 'x' ? xMethod : 'api'
   const usesApi = state.live && method === 'api'
@@ -693,8 +695,9 @@ export function Dialogs({
             const name = new FormData(e.currentTarget).get('name')
             run(async () => {
               const result = await api('/api/grant', { name, accountIds: ids })
+              if (result.token) open('token', result.token)
+              else open('file', result.file)
               await reload()
-              open('file', result.file)
             })
           }}
         >
@@ -717,6 +720,51 @@ export function Dialogs({
             Create draft-only key
           </button>
         </form>
+      )}
+      {kind === 'token' && (
+        <>
+          <p>
+            Save this key in a secret manager now. Postdesk can’t show it again. Share it only with this
+            agent, through its private key file.
+          </p>
+          <label>
+            Draft-only key
+            <input
+              readOnly
+              autoComplete="off"
+              spellCheck={false}
+              type={showKey ? 'text' : 'password'}
+              value={value}
+              onFocus={(event) => event.currentTarget.select()}
+            />
+          </label>
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setShowKey(!showKey)}>
+              {showKey ? 'Hide key' : 'Show key'}
+            </button>
+            <button
+              type="button"
+              className="btn secondary"
+              onClick={() =>
+                run(async () => {
+                  try {
+                    await navigator.clipboard.writeText(value)
+                    notify('Key copied')
+                  } catch {
+                    fail('Show the key and copy it manually.')
+                  }
+                })
+              }
+            >
+              Copy key
+            </button>
+          </div>
+          <p>
+            Set POSTDESK_TOKEN_FILE to the agent’s file path. Keep the key out of chat and version
+            control.
+          </p>
+          {action('Done', close)}
+        </>
       )}
       {kind === 'file' && (
         <>

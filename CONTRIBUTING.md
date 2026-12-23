@@ -4,12 +4,13 @@ Bug reports, documentation fixes, tests and focused code changes are welcome. Fo
 
 ## Local development
 
-Fork the repository and create a branch for your change. Use Node.js 22.16 or newer, npm and the checked-in lockfile. Run the following in the repository root.
+Fork the repository and create a branch for your change. Use Node.js 22.19 or newer, npm and the checked-in lockfile. Run the following in the repository root.
 
 ```sh
 npm ci
 npm run build
 npm test
+npm run test:cloud
 npm run test:ui
 ```
 
@@ -19,14 +20,15 @@ For interactive testing, run `npm run demo`. After building, run `npm run screen
 
 ## Where to make changes
 
-| Area                                                 | Entry points                          |
-| ---------------------------------------------------- | ------------------------------------- |
-| Editor, review, previews, calendar and accessibility | `client/`                             |
-| Owner sessions and HTTP routes                       | `server/http.mjs`                     |
-| SQLite, version checks, delivery and recovery        | `server/store.mjs`                    |
-| Agent REST endpoints and MCP tools                   | `server/agents.mjs`, `server/mcp.mjs` |
-| OAuth, image uploads and provider requests           | `server/providers.mjs`                |
-| Demo fixtures                                        | `server/sample.mjs`                   |
+| Area                                                 | Entry points                           |
+| ---------------------------------------------------- | -------------------------------------- |
+| Editor, review, previews, calendar and accessibility | `client/`                              |
+| Owner sessions and HTTP routes                       | `server/router.mjs`, `server/http.mjs` |
+| SQLite, version checks, delivery and recovery        | `server/core.mjs`, `server/store.mjs`  |
+| Agent REST endpoints and MCP tools                   | `server/agents.mjs`, `server/mcp.mjs`  |
+| OAuth, image uploads and provider requests           | `server/providers.mjs`                 |
+| Cloudflare runtime and deployment                    | `cloud/`, `wrangler*.jsonc`            |
+| Demo fixtures                                        | `server/sample.mjs`                    |
 
 ## Before submitting a pull request
 

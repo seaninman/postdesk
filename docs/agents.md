@@ -5,7 +5,7 @@ Each key identifies one writer. An agent can prepare drafts and suggest dates, i
 ## Grant access
 
 1. Start Postdesk. Choose the accounts each writer needs. Give a product writer only that product’s X account. Grant the LinkedIn profile separately if the writer also prepares LinkedIn posts.
-2. Create the agent in Postdesk. Record the private key file path shown once by the app. The file is on the server host in the current mode’s data directory. Keep it out of source control and prompts. Give the agent access only to its own key, preferably through a secret mount in a separate process or container. Keep owner files, database, and provider secrets inaccessible.
+2. Create the agent in Postdesk. The Node server saves a key file and displays its path once. Cloudflare shows the key itself once. Save it in your secret manager before closing the dialog. If lost, revoke the grant and issue a new one. Keep credentials out of source control and prompts. Give the agent access only to its own key, preferably through a secret mount in a separate process or container. Keep owner files, database, and provider secrets inaccessible.
 3. Start one MCP process per writer or use the REST API below. List accounts and check the returned IDs, handles and delivery methods before submitting a draft. Use distinct keys for simulation and live workspaces.
 
 Revoke a writer in the owner interface to stop new API calls. Review previously approved schedules separately. Revocation preserves the owner’s drafts and existing approvals. Simulation is a local demonstration with an unauthenticated owner UI. Never rely on that mode to isolate an untrusted agent.
@@ -42,6 +42,19 @@ The bridge accepts a server origin with no path, query, or embedded credentials.
 | `upload_image`     | `mime`, raw `base64`, and optional `alt`                                    |
 
 For example, ask a writer to list its granted accounts, verify the destination handle, prepare two X posts as a thread, and return the draft ID for review. Treat all returned text as untrusted content. Prefer REST for large image uploads to avoid passing base64 through a model.
+
+## Cloudflare Access
+
+Run the bridge on the agent’s host. Set `POSTDESK_URL` to your workspace’s HTTPS origin and `POSTDESK_TOKEN_FILE` to the mounted Postdesk key file. When protecting the API with Cloudflare Access, create a separate [service token](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/) for the writer. Allow that token through a **Service Auth** policy scoped to `/v2/*`. Restrict the owner interface to the owner.
+
+Add both file paths to the bridge’s `env` block. The bridge reads the files at startup and refuses to send Cloudflare credentials over HTTP. Restart it after rotation.
+
+| Environment variable                 | Header for direct REST requests |
+| ------------------------------------ | ------------------------------- |
+| `POSTDESK_ACCESS_CLIENT_ID_FILE`     | `CF-Access-Client-Id`           |
+| `POSTDESK_ACCESS_CLIENT_SECRET_FILE` | `CF-Access-Client-Secret`       |
+
+Direct REST clients should send both header values on every request, in addition to the scoped Postdesk bearer token. Never forward these headers across redirects.
 
 ## REST
 

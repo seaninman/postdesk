@@ -1,0 +1,4 @@
+# Use a random password of at least 20 characters, unique to this workspace.
+OWNER_PASSWORD=
+# Standard base64 of 32 random bytes. Back up separately before first use.
+WORKSPACE_KEY=
