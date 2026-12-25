@@ -234,7 +234,7 @@ try {
   assert.equal(sends[0].images[0].mime, 'video/mp4')
   assert.equal(sends[0].identity.handle, '@south_test')
   const accountId = store.accounts().find((a) => a.method === 'api').id
-  store.grant('Automated writer', [accountId], random())
+  store.grant('Grokbot', [accountId], random())
   const memberId = store.connect(
     'linkedin',
     { id: 'Member_123', name: 'Test Member', handle: 'Test Member' },
@@ -357,6 +357,16 @@ try {
   await dialog.getByLabel('Daily limit (USD)').waitFor()
   assert.equal(analyticsCalls, 0)
   await go('Agents & integrations')
+  const brands = dialog.locator('.connectionGrid img')
+  assert.equal(await brands.count(), 6)
+  await brands.evaluateAll((images) => Promise.all(images.map((img) => img.decode())))
+  for (const method of ['Grokbot', 'Claude Code', 'Cursor', 'Agent skills', 'Hosted MCP', 'Local MCP']) {
+    assert.match(await button(method).locator('img').getAttribute('src'), /^data:image\/svg\+xml/)
+  }
+  assert.ok(
+    (await dialog.locator('.writerRow img').getAttribute('src')) ===
+      (await button('Grokbot').locator('img').getAttribute('src')),
+  )
   await shot('agents')
   await click('Webhooks')
   await dialog.getByText('Webhooks are off').waitFor()

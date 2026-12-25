@@ -6,9 +6,9 @@ import { localMinute } from '../server/calendar.mjs'
 import { DraftReview } from './DraftReview'
 import { SettingsNav, GeneralSettings, settingsSection } from './Settings'
 import { WorkspaceBudget } from './Analytics'
-import { AgentSetup, AgentGuide, guideTitle } from './AgentSetup'
+import { AgentSetup, AgentGuide, guideTitle, WriterIcon } from './AgentSetup'
 import { AgentPublishing } from './AgentPublishing'
-import { Plus, Check, Clock3, ChevronRight, Bot, Layers, RefreshCw } from 'lucide-react'
+import { Plus, Check, Clock3, ChevronRight, Layers, RefreshCw } from 'lucide-react'
 import {
   canReply,
   api,
@@ -925,7 +925,7 @@ export function Dialogs({
           </small>
           {state.agents.map((agent) => (
             <div className="accountrow writerRow" key={agent.id}>
-              <Bot size={20} />
+              <WriterIcon name={agent.name} />
               <div className="grow">
                 <strong>{agent.name}</strong>
                 <small>{agent.accountIds.map((id) => acct(state, id).handle).join(', ')}</small>

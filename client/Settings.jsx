@@ -6,16 +6,25 @@ import {
   ChartNoAxesCombined,
   Send,
   Bot,
-  KeyRound,
-  BriefcaseBusiness,
   ChevronRight,
   Globe2,
   LogOut,
   SunMoon,
 } from 'lucide-react'
 import { Appearance } from './Appearance'
-import { api } from './kit'
+import { api, Mark } from './kit'
 import './settings.css'
+
+const XIcon = ({ size }) => (
+  <span className="networkIcon" aria-hidden="true">
+    <Mark size={size} />
+  </span>
+)
+const LinkedInIcon = ({ size }) => (
+  <span className="networkIcon" aria-hidden="true">
+    <Mark platform="linkedin" size={size} />
+  </span>
+)
 
 const groups = [
   [
@@ -32,8 +41,8 @@ const groups = [
     'Connections',
     [
       ['agents', 'Agents & integrations', Bot],
-      ['xapp', 'X API setup', KeyRound, true],
-      ['linkedinApp', 'LinkedIn setup', BriefcaseBusiness, true],
+      ['xapp', 'X API setup', XIcon, true],
+      ['linkedinApp', 'LinkedIn setup', LinkedInIcon, true],
     ],
   ],
 ]

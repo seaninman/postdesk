@@ -1,33 +1,47 @@
 import React, { useState } from 'react'
-import {
-  ArrowLeft,
-  Bot,
-  Blocks,
-  BookOpen,
-  ChevronRight,
-  Check,
-  CodeXml,
-  Copy,
-  Download,
-  MousePointer2,
-  Plus,
-  Sparkles,
-  Terminal,
-  Webhook,
-} from 'lucide-react'
+import { ArrowLeft, Bot, ChevronRight, Check, CodeXml, Copy, Download, Plus, Webhook } from 'lucide-react'
 import { Webhooks } from './Webhooks'
 import './agent-setup.css'
 
+import grok from './icons/grokbot.svg?inline'
+import claude from './icons/claudecode-color.svg?inline'
+import cursor from './icons/cursor.svg?inline'
+import skills from './icons/skills.svg?inline'
+import mcp from './icons/mcp.svg?inline'
+
 const methods = {
-  grok: ['Grokbot', 'Copy a setup prompt for your bot', Bot, '#2465d4'],
-  claude: ['Claude Code', 'Set up a project with MCP', Sparkles, '#c65a33'],
-  cursor: ['Cursor', 'Connect your editor with MCP', MousePointer2, '#465168'],
-  skill: ['Agent skills', 'Download instructions for your agent', BookOpen, '#8460cc'],
-  mcp: ['Hosted MCP', 'Connect over Streamable HTTP', Blocks, '#166d68'],
-  rest: ['REST API', 'Use scripts and automations', CodeXml, '#3672c4'],
-  local: ['Local MCP', 'Run the Node.js stdio bridge', Terminal, '#535f77'],
-  hooks: ['Webhooks', 'Send signed event notifications', Webhook, '#b44b80'],
+  grok: ['Grokbot', 'Copy a setup prompt for your bot', grok],
+  claude: ['Claude Code', 'Set up a project with MCP', claude],
+  cursor: ['Cursor', 'Connect your editor with MCP', cursor],
+  skill: ['Agent skills', 'Download instructions for your agent', skills],
+  mcp: ['Hosted MCP', 'Connect over Streamable HTTP', mcp],
+  rest: ['REST API', 'Use scripts and automations', CodeXml],
+  local: ['Local MCP', 'Run the Node.js stdio bridge', mcp],
+  hooks: ['Webhooks', 'Send signed event notifications', Webhook],
 }
+
+function ConnectionIcon({ id }) {
+  const Icon = methods[id][2]
+  return (
+    <span className={'connectionIcon brand-' + id} aria-hidden="true">
+      {typeof Icon === 'string' ? <img alt="" src={Icon} width="28" height="28" /> : <Icon size={19} />}
+    </span>
+  )
+}
+
+export function WriterIcon({ name }) {
+  const label = name.toLowerCase().replace(/[ _-]/g, '')
+  const id =
+    label === 'grokbot'
+      ? 'grok'
+      : label === 'claudecode'
+        ? 'claude'
+        : label === 'cursor'
+          ? 'cursor'
+          : null
+  return id ? <ConnectionIcon id={id} /> : <Bot size={20} aria-hidden="true" />
+}
+
 export const guideTitle = (id) => methods[id][0]
 
 export function AgentSetup({ open }) {
@@ -42,7 +56,7 @@ export function AgentSetup({ open }) {
           <h3>{title}</h3>
           <div className="connectionGrid">
             {keys.map((id) => {
-              const [name, description, Icon, color] = methods[id]
+              const [name, description] = methods[id]
               return (
                 <button
                   key={id}
@@ -51,9 +65,7 @@ export function AgentSetup({ open }) {
                   aria-describedby={'method-' + id}
                   onClick={() => open('agentGuide', id)}
                 >
-                  <span className="connectionIcon" style={{ backgroundColor: color }}>
-                    <Icon size={18} />
-                  </span>
+                  <ConnectionIcon id={id} />
                   <span>
                     <strong>{name}</strong>
                     <small id={'method-' + id}>{description}</small>
