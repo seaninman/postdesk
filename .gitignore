@@ -22,3 +22,24 @@ test-results/
 .env.*.local
 *.secret
 *.har
+
+# Local credentials, browser sessions and deployment state
+.npmrc
+.auth/
+*storageState*.json
+storage-state*.json
+credentials*.json
+*.secrets.json
+*.secret.json
+*.keychain*
+*.jks
+*.pfx
+*.tfstate*
+wrangler.local.*
+
+# Local archives, backups and rotated logs
+*.bundle
+*.bak
+*.dump
+*.db.*
+*.log.*

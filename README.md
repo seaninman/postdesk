@@ -1,10 +1,14 @@
 # Postdesk
 
-Postdesk is a self-hosted editor for people managing several X accounts, personal LinkedIn profiles and LinkedIn company Pages. Write a draft yourself or give each product's AI agent access to its own accounts. Review every post in one workspace.
+[Website](https://postdesk.fyi/) · [Run locally](#run-locally) · [Deploy to Cloudflare](#deploy-to-cloudflare) · [Connect an agent](#give-an-agent-a-writing-assignment) · [Contribute](CONTRIBUTING.md)
 
-**X API is the default for new X profiles.** Authorize each handle once, then review and publish as that account even when Chrome is signed in to a different one. Schedule threads, attach photos or upload an MP4. API delivery starts paused. A manual browser option is available without developer credentials.
+Postdesk is a self-hosted workspace for publishing to multiple X accounts, LinkedIn profiles and company Pages. Write a thread, adapt it for LinkedIn and schedule both versions on one calendar. Give each AI agent access to just the accounts it writes for.
 
-![Postdesk editor showing a sample draft, account destinations and feed preview](docs/workspace.png)
+![Postdesk editor showing a fictional product launch, two destinations and an X thread preview](docs/workspace.png)
+
+**Try it without social accounts.** Follow the [local setup](#run-locally) and start with `npm run demo`. The screenshots use fictional profiles and drafts. The demo simulates publishing.
+
+**Host it privately.** Each installation belongs to one owner. Writers need approval to publish by default. Keep your workspace behind [access controls](SECURITY.md) and use your own provider credentials. X API delivery starts paused. X may charge for reads and posts. You can also [finish posts manually](#publish-manually-in-the-browser) without developer credentials.
 
 ## Deploy to Cloudflare
 
@@ -31,6 +35,8 @@ Open [127.0.0.1:4317](http://127.0.0.1:4317) and enter an owner password of at l
 For a separate sandbox with fictional accounts, run `npm run demo` instead of `npm start`. Demo mode simulates delivery, has no owner authentication and is intended only for local testing. See [setup and recovery](docs/operations.md) for configuration and storage.
 
 ## Publish through the X API
+
+X API is the default for new X profiles. Authorize each handle once, then publish as that account even when your browser is signed in to a different one.
 
 1. Create one confidential OAuth 2.0 Web App with read and write access in the [X Developer Console](https://console.x.com/). Register the callback shown in **Workspace settings → X API setup**. The default is `http://127.0.0.1:4317/oauth/x/callback`.
 2. Save the OAuth client ID and client secret in that settings screen. Postdesk encrypts the pair locally. Review [X pricing](https://docs.x.com/x-api/getting-started/pricing) and set spending limits before authorization. Account lookups can incur charges.
@@ -64,11 +70,11 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 
 ## Choose a publishing path
 
-| Goal                                                 | How it works                                                                                                                                    |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Publish to one X account in the browser              | Use a local X profile. You make the final click and record the published link.                                                                  |
-| Prepare drafts through an AI agent                   | Grant a writer specific account IDs. Use REST, hosted MCP or a local stdio bridge. No provider API credentials are needed for browser drafts.    |
-| Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                              |
+| Goal                                                 | How it works                                                                                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Publish to one X account in the browser              | Use a local X profile. You make the final click and record the published link.                                                                                                             |
+| Prepare drafts through an AI agent                   | Grant a writer specific account IDs. Use REST, hosted MCP or a local stdio bridge. No provider API credentials are needed for browser drafts.                                              |
+| Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                                                                         |
 | Publish to LinkedIn or cross-post                    | Use [LinkedIn setup](docs/providers.md#linkedin) to connect a personal profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
 
 **API delivery starts paused.** You can still use the browser workflow. The API worker runs only while Postdesk is running and requires owner approval unless you explicitly enable automatic X publishing for a writer. Provider access and charges vary. See [X and LinkedIn setup](docs/providers.md).
@@ -80,6 +86,8 @@ Open a draft, choose **Draft actions (•••) → Move to Trash**, and confir
 Open **Trash** beside workspace settings in the sidebar. Select a draft and choose **Restore draft** to return it to Drafts within 30 days, or **Delete permanently** and confirm to remove it immediately. Each draft shows its automatic deletion date. Trash only affects unpublished drafts.
 
 ## Give an agent a writing assignment
+
+![Agents and integrations with setup guides for Grokbot, Claude Code, Cursor, MCP, REST and webhooks](docs/agents.png)
 
 Open **Agents**, create a writer, and grant only the accounts it needs. Local installs save a private key file. Cloudflare shows the key once. Give each agent only its own key. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
 
@@ -97,9 +105,11 @@ For unattended original X posts, open **Agents → Publishing → Set up** for t
 
 - Open **Comments** below the draft title to give a writer feedback. The originating agent can read and reply only while the draft is in scope. The owner resolves conversations. See [writer feedback](docs/agents.md#draft-feedback).
 - Select the timestamp or **Activity** to compare and restore one of the last 20 content edits saved after upgrading. Restoring creates a new draft version, keeps the current planned time and never approves publication.
-- Choose **Workspace settings → Appearance** for System, Light or Dark. Appearance stays in your browser.
+- Choose **Workspace settings → General → Appearance** for System, Light or Dark. Appearance stays in your browser.
 - Use [polls, reply audiences, thread finishers and X Articles](docs/post-formats.md) or [LinkedIn company Pages, mentions, PDF carousels, video and reposts](docs/linkedin-pages.md). The owner reviews these formats before publishing.
 - Use [Plan](docs/calendar.md) to group a launch and schedule follow-ups. A linked quote becomes a manual draft when X requires the browser. Cancel outstanding launches before rolling back to a version without launch support.
+
+![Week view with scheduled posts across three fictional X accounts and one LinkedIn profile](docs/calendar.png)
 
 ## Scope
 

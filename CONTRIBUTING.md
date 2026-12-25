@@ -30,6 +30,12 @@ For interactive testing, run `npm run demo`. After building, run `npm run screen
 | Cloudflare runtime and deployment                    | `cloud/`, `wrangler*.jsonc`            |
 | Demo fixtures                                        | `server/sample.mjs`                    |
 
+## Protect your information
+
+Git stores an author and committer email in each commit. To keep your email private, copy the no-reply address from [GitHub email settings](https://github.com/settings/emails) and set it with `git config --local user.email "YOUR_GITHUB_NOREPLY_ADDRESS"` before committing.
+
+Use the screenshot script for public documentation. It starts a temporary workspace with sample data and blocks external browser requests. Never capture your live workspace for the README. Inspect the staged files with `git diff --cached` and run `gitleaks git --redact --staged` if you have Gitleaks installed.
+
 ## Before submitting a pull request
 
 - Describe the behavior you changed and how to reproduce the original problem. Include the checks you ran and any remaining limitations.

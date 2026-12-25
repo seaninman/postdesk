@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "fflate": "0.8.2",
+    "fflate": "0.8.4",
     "miniflare": "^5.20261217.1",
     "playwright-core": "^1.58.0",
     "prettier": "^3.8.0",
@@ -40,6 +40,7 @@
   },
   "license": "MIT",
   "description": "Self-hosted social publishing for human reviewers and AI agents",
+  "homepage": "https://postdesk.fyi/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/seaninman/postdesk.git"
