@@ -211,6 +211,7 @@ function VideoDialog({ close, attach, videoBytes, state, linkedin }) {
 
 export function Dialogs({
   modal,
+  onboarding,
   state,
   d,
   tabIndex,
@@ -233,7 +234,7 @@ export function Dialogs({
   const a = acct(state, accountId) || state.accounts[0]
   const [ids, setIds] = useState(kind === 'destinations' ? d.targets.map((t) => t.accountId) : [])
   const [platform, network] = useState(value?.platform || 'x')
-  const [xMethod, setXMethod] = useState('api')
+  const [xMethod, setXMethod] = useState(value?.method === 'browser' ? 'browser' : 'api')
   const [keyWarning, setKeyWarning] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const browserProfile = acct(state, value?.browserId)
@@ -460,6 +461,11 @@ export function Dialogs({
             <Plus size={16} />
             Add account
           </button>
+          {kind === 'accounts' && onboarding && accounts.length > 0 && (
+            <button className="btn primary full" onClick={close}>
+              Continue setup
+            </button>
+          )}
           {kind === 'accounts' &&
             state.live &&
             state.paused &&

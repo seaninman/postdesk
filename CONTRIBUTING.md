@@ -16,6 +16,8 @@ npm run test:ui
 
 The UI check needs Chrome with H.264 playback and FFmpeg with libx264 and ffprobe on PATH. Set `CHROME_PATH` to the executable if automatic discovery fails. The tests use temporary data, synthetic accounts and simulated provider responses. Keep them independent of real provider credentials and public posts.
 
+[GitHub Actions](.github/workflows/ci.yml) runs these checks for pull requests and pushes to `main` on Ubuntu 24.04 using the Node.js version in `.node-version`. The Cloudflare tests run locally in Miniflare. The workflow uses read-only repository access, needs no secrets and never deploys.
+
 For interactive testing, run `npm run demo`. After building, run `npm run screenshots` to refresh the README images using fictional data. Rebuild the client after frontend changes and restart the server after backend changes. To test the first-run experience, use an isolated directory for `DATA_DIR` with API delivery paused. Keep all testing local. Use the installed Prettier version to format files you change.
 
 ## Where to make changes

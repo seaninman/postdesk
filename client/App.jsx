@@ -5,6 +5,7 @@ import './style.css'
 import { PanelLeftOpen, NotebookPen, Plus } from 'lucide-react'
 import { api, parts, tabOf, empty, icon } from './kit'
 import { Sidebar } from './Sidebar'
+import { SetupGuide, useSetupGuide } from './SetupGuide'
 import { Editor } from './Editor'
 import { Handoff } from './Handoff'
 import { Dialogs } from './Dialogs'
@@ -17,6 +18,7 @@ function App() {
   const [state, setState] = useState(null),
     [active, setActive] = useState(null),
     [index, setIndex] = useState(0)
+  const guide = useSetupGuide(state)
   const [budgetVersion, setBudgetVersion] = useState(0)
   const [setup, setSetup] = useState(false)
   const [analyticsReturn] = useState(() => {
@@ -317,6 +319,12 @@ function App() {
           <img src="/icon.svg" width={40} />
           <div className="intro">
             <h2>{setup ? 'Set up Postdesk' : 'Sign in to Postdesk'}</h2>
+            {!setup && location.protocol === 'https:' && (
+              <p>
+                On Cloudflare, use the owner password you set when deploying Postdesk. Cloudflare Access
+                is a separate sign-in.
+              </p>
+            )}
             {setup && (
               <p>
                 Choose a private password with at least 20 characters. You’ll connect each account
@@ -346,6 +354,7 @@ function App() {
       </main>
     )
   if (!state) return <main className="signin">{error || 'Opening Postdesk…'}</main>
+  const onboarding = guide.visible && view === 'Write' && tab === 'Drafts'
   const side = {
     state,
     active,
@@ -415,6 +424,17 @@ function App() {
             setMobile,
           }}
         />
+      ) : onboarding ? (
+        <section className="column" inert={!!modal}>
+          <div className="toolbar">
+            {button}
+            <h2 className="grow">Getting started</h2>
+            <button className="btn" onClick={() => guide.change('skip')}>
+              Skip setup
+            </button>
+          </div>
+          <SetupGuide {...{ guide, state, open: guardedOpen, newDraft, accountId }} />
+        </section>
       ) : (
         <section className="column">
           <div className="toolbar">
@@ -443,6 +463,11 @@ function App() {
               <Plus size={16} />
               {state.accounts.length ? 'New draft' : 'Add account'}
             </button>
+            {guide.available && tab === 'Drafts' && (
+              <button className="blue" onClick={() => guide.change('start')}>
+                Show setup guide
+              </button>
+            )}
           </div>
         </section>
       )}
@@ -476,6 +501,7 @@ function App() {
             key={modal.kind}
             {...{
               modal,
+              onboarding,
               state,
               d,
               tabIndex: index,

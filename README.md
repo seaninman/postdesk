@@ -1,12 +1,14 @@
 # Postdesk
 
-[Website](https://postdesk.fyi/) · [Run locally](#run-locally) · [Deploy to Cloudflare](#deploy-to-cloudflare) · [Connect an agent](#give-an-agent-a-writing-assignment) · [Contribute](CONTRIBUTING.md)
+[Website](https://postdesk.fyi/) · [Watch the one-minute tour](https://postdesk.fyi/#tour) · [Run locally](#run-locally) · [Deploy to Cloudflare](#deploy-to-cloudflare) · [Connect an agent](#give-an-agent-a-writing-assignment) · [Contribute](CONTRIBUTING.md)
 
 Postdesk is a self-hosted workspace for publishing to multiple X accounts, LinkedIn profiles and company Pages. Write a thread, adapt it for LinkedIn and schedule both versions on one calendar. Give each AI agent access to just the accounts it writes for.
 
 ![Postdesk editor showing a fictional product launch, two destinations and an X thread preview](docs/workspace.png)
 
 **Try it without social accounts.** Follow the [local setup](#run-locally) and start with `npm run demo`. The screenshots use fictional profiles and drafts. The demo simulates publishing.
+
+**Create your first draft.** The [setup wizard](docs/setup.md) walks you through adding an account, choosing whether to invite an agent and starting a private draft. You can skip the wizard and return later.
 
 **Host it privately.** Each installation belongs to one owner. Writers need approval to publish by default. Keep your workspace behind [access controls](SECURITY.md) and use your own provider credentials. X API delivery starts paused. X may charge for reads and posts. You can also [finish posts manually](#publish-manually-in-the-browser) without developer credentials.
 
@@ -15,6 +17,8 @@ Postdesk is a self-hosted workspace for publishing to multiple X accounts, Linke
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/seaninman/postdesk)
 
 The button sets up a **new text-only workspace** with Workers, static assets and a SQLite-backed Durable Object. Your agents can draft while your computer is off. Review is the default for posts and schedules. Start with the [Cloudflare setup guide](docs/cloudflare.md) for the two required secrets and private access. For [small media uploads on Workers Free](docs/free-media.md), enable private SQLite attachments. Automatic profile picture processing and larger videos use the [optional paid deployment](docs/cloudflare.md#enable-media).
+
+To verify a fresh build without cloud credentials, run the [local Cloudflare installation check](docs/install-test.md).
 
 Already using Postdesk locally? Read the [migration guide](docs/migration.md) before opening a cloud workspace with a new encryption key.
 

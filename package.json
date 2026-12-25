@@ -1,6 +1,6 @@
 {
   "name": "postdesk",
-  "version": "0.3.0",
+  "version": "0.4.0-beta.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,13 +10,14 @@
     "build": "vite build && node scripts/build-skill.mjs",
     "start": "node --env-file-if-exists=.env server/main.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs && node test/calendar-ui.mjs && node test/formats-ui.mjs && node test/linkedin-ui.mjs",
+    "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs && node test/calendar-ui.mjs && node test/formats-ui.mjs && node test/linkedin-ui.mjs && node test/setup-ui.mjs",
     "mcp": "node server/mcp.mjs",
     "demo": "node server/demo.mjs",
     "screenshots": "node scripts/screenshots.mjs",
     "deploy": "wrangler deploy --config wrangler.jsonc",
     "deploy:media": "wrangler deploy --config wrangler.media.jsonc",
-    "test:cloud": "node --test test/workerd.mjs"
+    "test:cloud": "node --test test/workerd.mjs",
+    "test:install": "node scripts/check-install.mjs"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.5",
