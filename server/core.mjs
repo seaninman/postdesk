@@ -3,6 +3,8 @@ import { replyPreview } from './reply-preview.mjs'
 import { permissions, stopPublishing } from './auto-publish.mjs'
 import { formatFields, validateFormats, publicationPosts } from './post-formats.mjs'
 import { validateLinkedIn } from './linkedin-posts.mjs'
+import { scheduleTables, schedulePermissions, clearSchedule } from './agent-schedule.mjs'
+import { suggestionTables } from './suggestions.mjs'
 import { saveVersion, eraseReview, reviewTables } from './review.mjs'
 import { z } from 'zod'
 import twitter from 'twitter-text'
@@ -110,6 +112,8 @@ export class WorkspaceStore {
    CREATE INDEX IF NOT EXISTS launchRoot ON launchLinks(root);
    CREATE INDEX IF NOT EXISTS due ON drafts(status,scheduledAt);`)
     this.db.exec(reviewTables)
+    this.db.exec(suggestionTables)
+    this.db.exec(scheduleTables)
     const fingerprint = digest(Buffer.concat([key, Buffer.from(live ? 'live' : 'demo')]))
     if (fresh) {
       this.tx(() => {
@@ -262,6 +266,7 @@ export class WorkspaceStore {
       ...a,
       accountIds: JSON.parse(a.accountIds),
       autoPublish: permissions(this, a.id),
+      ...schedulePermissions(this, a.id),
     }))
   }
   linkedInDraftAccess({ id, accountId, enabled, confirm }) {
@@ -285,6 +290,7 @@ export class WorkspaceStore {
         : agent.accountIds.filter((i) => i !== accountId)
       check(ids.length, 'Revoke the agent key to remove its last account.', 409)
       this.run('UPDATE agents SET accountIds=? WHERE id=? AND revoked=0', JSON.stringify(ids), id)
+      if (!enabled) clearSchedule(this, id, accountId)
       return { accountIds: ids }
     })
   }
@@ -312,6 +318,7 @@ export class WorkspaceStore {
         'Agent not found',
         404,
       )
+      clearSchedule(this, id)
       stopPublishing(this, id, null)
     })
   }
@@ -321,7 +328,12 @@ export class WorkspaceStore {
       digest(token),
     )
     check(row, 'Invalid agent key', 401)
-    return { ...row, accountIds: JSON.parse(row.accountIds), autoPublish: permissions(this, row.id) }
+    return {
+      ...row,
+      accountIds: JSON.parse(row.accountIds),
+      autoPublish: permissions(this, row.id),
+      ...schedulePermissions(this, row.id),
+    }
   }
   // SQLite can reuse its highest row ID after deletion. A stale tab or
   // old attachment reference must never resolve to new content.
@@ -528,6 +540,7 @@ export class WorkspaceStore {
       actor,
       now(),
     )
+    this.webhooks?.event(d, action)
     return d
   }
   create(data, agent, key, auto = false) {
@@ -577,6 +590,12 @@ export class WorkspaceStore {
   update(id, data, version, agent) {
     const apply = () => {
       const previous = this.current(id, version, ['draft'], agent)
+      if (agent)
+        check(
+          !this.get('SELECT 1 FROM draftSuggestions WHERE draft=? AND version=?', id, version),
+          'Send a revision suggestion for this review request.',
+          409,
+        )
       const d = this.validate(data, agent)
       saveVersion(this, previous, d)
       check(

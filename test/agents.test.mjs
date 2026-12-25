@@ -293,10 +293,14 @@ test('SDK client calls scoped MCP tools through REST and never receives raw HTTP
     await server.close()
   })
   const tools = (await client.listTools()).tools
-  assert.equal(tools.length, 11)
+  assert.equal(tools.length, 16)
   assert.ok(tools.find((t) => t.name === 'publish_x_post').annotations.openWorldHint)
   assert.equal(
-    tools.some((t) => /approve|schedule|delete/.test(t.name)),
+    tools.some(
+      (t) =>
+        /approve|schedule|delete/.test(t.name) &&
+        !['get_posting_schedule', 'update_posting_schedule'].includes(t.name),
+    ),
     false,
   )
   const args = { ...draft, social_set_id: 1, idempotency_key: 'test-01' }

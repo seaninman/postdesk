@@ -271,7 +271,8 @@ export function Editor({
                   onClick={() => open('comments')}
                 >
                   <MessageCircle size={14} />
-                  Comments {state.conversations?.[d.id] || ''}
+                  Comments {state.conversations?.[d.id] || ''}{' '}
+                  {state.suggested?.includes(d.id) && <strong>Revision ready</strong>}
                 </button>
               )}
             </div>

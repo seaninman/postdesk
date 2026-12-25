@@ -37,6 +37,7 @@ export function eraseReview(store, id) {
     .all('SELECT DISTINCT m.value AS id FROM draftVersions v,json_each(v.media) m WHERE draft=?', id)
     .map((m) => m.id)
   store.run('DELETE FROM draftVersions WHERE draft=?', id)
+  store.run('DELETE FROM draftSuggestions WHERE draft=?', id)
   store.run('DELETE FROM draftComments WHERE draft=?', id)
   return ids
 }
@@ -101,6 +102,7 @@ export function review(store, id, method, body, agent, preview) {
       'Comment unavailable',
       404,
     )
+    store.webhooks?.event(d, body.resolved ? 'resolved' : 'reopened', body.comment_id)
   } else {
     const result = add.safeParse(body)
     check(
@@ -134,6 +136,7 @@ export function review(store, id, method, body, agent, preview) {
       new Date().toISOString(),
       seal(store.key, text, 'comment:' + id + ':' + cid),
     )
+    store.webhooks?.event(d, 'comment', cid)
   }
   return { version: d.version, comments: comments(store, id) }
 }

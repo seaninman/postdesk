@@ -11,6 +11,7 @@ import { Readable } from 'node:stream'
 
 const types = {
   '.html': 'text/html; charset=utf-8',
+  '.zip': 'application/zip',
   '.js': 'text/javascript',
   '.css': 'text/css',
   '.svg': 'image/svg+xml',
@@ -156,6 +157,12 @@ export function createApp({
     app.syncAnalytics().catch(() => console.error('Could not check the analytics schedule.'))
     app.syncBalance().catch(() => console.error('Could not check the X credit schedule.'))
   }, 60000)
+  const delivery = setInterval(
+    () => app.syncWebhooks().catch(() => console.error('Webhook delivery deferred')),
+    5000,
+  )
+  delivery.unref()
+  server.on('close', () => clearInterval(delivery))
   timer.unref()
   server.on('close', () => clearInterval(timer))
   return { server, tick: app.tick, isPaused: app.isPaused }

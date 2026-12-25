@@ -733,3 +733,151 @@ test('A separate LinkedIn Page grant survives restart, and a draft-only writer c
     '/rest/organizations/42',
   ])
 })
+
+test('Webhooks are owner-only and send signed event metadata through a Cloudflare alarm', async (t) => {
+  const { createHmac } = await import('node:crypto')
+  const deliveries = []
+  const { start, request, login } = fixture(t, async (req) => {
+    deliveries.push({ url: req.url, body: await req.text(), headers: req.headers })
+    return new Response(null, { status: 204 })
+  })
+  const env = {
+    POSTDESK_WEBHOOK_URL: 'https://events.example/private-path',
+    POSTDESK_WEBHOOK_SECRET: random(),
+  }
+  await start(env)
+  const path = '/api/webhooks'
+  await request(path, null, 401)
+  await login()
+  const { id } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Fixture',
+    handle: '@fixture',
+  })
+  const { token } = await request('/api/grant', { accountIds: [id], name: 'Test writer' })
+  await request(path, null, 403, token)
+  const initial = await request(path)
+  assert.ok(initial.configured)
+  assert.deepEqual(initial.topics, [])
+  assert.ok(!JSON.stringify(initial).includes('private-path'))
+  const settings = { topics: ['drafts', 'comments'], confirm: true, revision: initial.revision }
+  await request(path, settings, 403, token)
+  await request(path, { ...settings, url: 'https://other.example/' }, 422)
+  await request(path, settings)
+  await start(env)
+  const draft = await request(
+    '/v2/social-sets/1/drafts',
+    { platforms: { x: { posts: [{ text: 'Test webhook draft' }] } } },
+    200,
+    token,
+  )
+  await request('/api/review?id=' + draft.id, { version: 1, text: 'Review me' })
+  let status = await request(path)
+  for (let i = 0; i < 60 && status.delivered < 2; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    status = await request(path)
+  }
+  assert.equal(status.delivered, 2)
+  assert.deepEqual(deliveries.map((d) => JSON.parse(d.body).type).sort(), [
+    'comment.created',
+    'draft.created',
+  ])
+  for (const { url, headers, body } of deliveries) {
+    assert.equal(url, env.POSTDESK_WEBHOOK_URL)
+    assert.ok(!/Review me|Test webhook draft/.test(body))
+    assert.ok(!headers.has('authorization') && !headers.has('cookie'))
+    const timestamp = headers.get('x-postdesk-timestamp')
+    const sig = createHmac('sha256', env.POSTDESK_WEBHOOK_SECRET)
+      .update(timestamp + '.' + body)
+      .digest('hex')
+    assert.equal(headers.get('x-postdesk-signature'), 'sha256=' + sig)
+  }
+  await request(path, { revision: status.revision, confirm: true, topics: [] })
+  assert.deepEqual((await request(path)).topics, [])
+})
+
+test('hosted MCP uses the same writer scope, revisions and schedule checks in workerd', async (t) => {
+  const { start, request, login, dispatch } = fixture(t)
+  await start()
+  await login()
+  const { id } = await request('/api/connect', {
+    platform: 'x',
+    method: 'browser',
+    name: 'Sample',
+    handle: '@fixture',
+  })
+  const { token } = await request('/api/grant', { accountIds: [id], name: 'Sample writer' })
+  const writer = (await request('/api/state')).agents[0].id
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { StreamableHTTPClientTransport } =
+    await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
+  const url = new URL(origin + '/v2/mcp')
+  const client = new Client({ name: 'integration', version: '1' })
+  const headers = { authorization: 'Bearer ' + token }
+  const send = async (input, init) => {
+    const req = new Request(input, init)
+    const res = await dispatch(req.url, {
+      method: req.method,
+      headers: Object.fromEntries(req.headers),
+      body: req.body ? await req.text() : undefined,
+    })
+    return new Response(res.body ? await res.arrayBuffer() : null, {
+      status: res.status,
+      headers: res.headers,
+    })
+  }
+  assert.equal((await send(url, { method: 'POST' })).status, 401)
+  assert.equal(
+    (await send(url, { method: 'POST', headers: { ...headers, origin: 'https://other.example' } }))
+      .status,
+    403,
+  )
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers }, fetch: send }))
+  t.after(() => client.close())
+  assert.equal((await client.listTools()).tools.length, 16)
+  async function call(name, args = {}, fail = false) {
+    const r = await client.callTool({ name, arguments: args })
+    assert.equal(!!r.isError, fail, name + ' ' + (r.isError ? r.content[0].text : ''))
+    if (!fail) return JSON.parse(r.content[0].text)
+  }
+  assert.equal((await call('list_social_sets')).count, 1)
+  const scope = { social_set_id: id }
+  const input = { ...scope, idempotency_key: 'one', platforms: { x: { posts: [{ text: 'Original' }] } } }
+  const draft = await call('create_draft', input)
+  assert.equal((await call('create_draft', input)).id, draft.id)
+  await call('create_draft', { ...input, social_set_id: id + 1, idempotency_key: 'two' }, true)
+  await call('publish_x_post', { ...scope, idempotency_key: 'three', text: 'Forbidden' }, true)
+  await call('get_posting_schedule', scope, true)
+  const version = 1,
+    thread = { ...scope, draft_id: draft.id },
+    path = '/api/suggestions?id=' + draft.id
+  await request('/api/review?id=' + draft.id, { text: 'Shorter please', version })
+  const comment_id = (await call('list_comments', thread)).comments[0].id
+  await request(path, { action: 'request', version, comment_id })
+  const [{ request_id }] = (await call('list_revision_requests', scope)).results
+  await call('suggest_revision', {
+    ...thread,
+    version,
+    request_id,
+    edits: [{ account_id: id, post_index: 0, text: 'New' }],
+  })
+  const text = async () => (await request('/api/state')).drafts[0].targets[0].posts[0].text
+  assert.equal(await text(), 'Original')
+  await request(path, { action: 'accept', request_id, version })
+  assert.equal(await text(), 'New')
+  await request('/api/agent-schedule', { id: writer, accountId: id, enabled: true, confirm: true })
+  const { revision } = await call('get_posting_schedule', scope)
+  await call('update_posting_schedule', {
+    ...scope,
+    revision,
+    weekly_slots: [['12:00'], [], [], [], [], [], []],
+  })
+  await call('plan_next_slot', { ...thread, version: 2 })
+  const state = await request('/api/state')
+  assert.equal(state.drafts.length, 1)
+  assert.equal(state.drafts[0].status, 'draft')
+  assert.ok(state.drafts[0].planAt)
+  await request('/api/revoke', { id: writer })
+  assert.equal((await send(url, { method: 'POST', headers })).status, 401)
+})

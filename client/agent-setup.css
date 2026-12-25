@@ -1,0 +1,36 @@
+.agentSetup {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 18px;
+}
+.agentSetup h3,
+.agentSetup p {
+  margin: 0;
+}
+.agentSetup .agentUrl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 5px;
+  margin-top: 5px;
+}
+.agentSetup .agentUrl code {
+  flex: 1;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  user-select: all;
+  border: 0;
+  padding: 4px;
+  background: none;
+}
+.agentSetup .agentUrl button {
+  color: var(--blue);
+}
+.agentSetup a {
+  text-decoration: none;
+}

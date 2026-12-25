@@ -5,6 +5,8 @@ import { DateTime } from 'luxon'
 import { localMinute } from '../server/calendar.mjs'
 import { DraftReview } from './DraftReview'
 import { Appearance } from './Appearance'
+import { AgentSetup } from './AgentSetup'
+import { Webhooks } from './Webhooks'
 import { AgentPublishing } from './AgentPublishing'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers, RefreshCw } from 'lucide-react'
 import {
@@ -899,8 +901,8 @@ export function Dialogs({
       {kind === 'agents' && (
         <>
           <p>
-            Open Publishing to manage LinkedIn draft access and automatic posting for specific X API
-            accounts.
+            Use Publishing for LinkedIn drafts, automatic X posting and posting time permissions. Each
+            permission applies to one writer and account.
           </p>
           {state.agents.map((agent) => (
             <div className="accountrow" key={agent.id}>
@@ -931,13 +933,8 @@ export function Dialogs({
             <Plus size={16} />
             New agent
           </button>
-          <h3>REST endpoint</h3>
-          <code>{location.origin}/v2/social-sets</code>
-          <h3>MCP bridge</h3>
-          <p>
-            Use the bundled stdio bridge with the agent’s key file. The setup guide includes a client
-            configuration and sample requests.
-          </p>
+          <AgentSetup />
+          {state.live && <Webhooks />}
           {!state.live && <div className="note">Demo keys work only in this local simulation.</div>}
         </>
       )}

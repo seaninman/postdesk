@@ -7,7 +7,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && node scripts/build-skill.mjs",
     "start": "node --env-file-if-exists=.env server/main.mjs",
     "test": "node --test test/*.test.mjs",
     "test:ui": "node test/ui.mjs && node test/handoff.mjs && node test/api-ui.mjs && node test/calendar-ui.mjs && node test/formats-ui.mjs && node test/linkedin-ui.mjs",
@@ -31,6 +31,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "fflate": "0.8.2",
     "miniflare": "^5.20261217.1",
     "playwright-core": "^1.58.0",
     "prettier": "^3.8.0",

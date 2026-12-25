@@ -67,7 +67,7 @@ X's [Web Intent](https://docs.x.com/x-for-websites/post-button/guides/web-intent
 | Goal                                                 | How it works                                                                                                                                    |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Publish to one X account in the browser              | Use a local X profile. You make the final click and record the published link.                                                                  |
-| Prepare drafts through an AI agent                   | Grant a writer specific account IDs. Use REST or any compatible stdio MCP client. No provider API credentials are needed for browser drafts.    |
+| Prepare drafts through an AI agent                   | Grant a writer specific account IDs. Use REST, hosted MCP or a local stdio bridge. No provider API credentials are needed for browser drafts.    |
 | Schedule X posts or publish directly through the API | Authorize the X profile through OAuth, review provider charges and explicitly enable API delivery.                                              |
 | Publish to LinkedIn or cross-post                    | Use [LinkedIn setup](docs/providers.md#linkedin) to connect a personal profile. A combined draft also requires an API-connected X profile. You can edit each network's copy independently. |
 
@@ -82,6 +82,12 @@ Open **Trash** beside workspace settings in the sidebar. Select a draft and choo
 ## Give an agent a writing assignment
 
 Open **Agents**, create a writer, and grant only the accounts it needs. Local installs save a private key file. Cloudflare shows the key once. Give each agent only its own key. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
+
+For hosted MCP, copy the endpoint from **Agents** and select **Download agent skill**. The [skill](skills/postdesk/SKILL.md) contains instructions only. Provide credentials separately through your client's secret settings.
+
+- [Request a revision](docs/suggestions.md) from the original writer in **Comments**. Compare the proposed text and choose whether to apply it.
+- Give a writer [posting time access](docs/agent-schedule.md) per account to maintain recurring slots and propose the next available time.
+- Optionally configure [signed webhooks](docs/webhooks.md) for drafts, comments, revision requests and publishing events. Webhooks and schedule management start off.
 
 A writer can create drafts, upload media, revise its own editable work, propose dates and inspect its own queue. A proposed time never triggers delivery. Only the owner can start a browser handoff or schedule delivery.
 

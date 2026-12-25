@@ -1,0 +1,30 @@
+.agentHooks {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+.agentHooks [aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.hookSettings {
+  padding: 12px;
+  background: var(--side);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hookSettings .check {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.hookSettings .hookStats {
+  font-size: 12px;
+  color: var(--soft);
+}
+.hookActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 12px;
+}

@@ -1,0 +1,28 @@
+.writerRequest {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.writerRequest > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.writerRequest .oldCopy,
+.writerRequest .newCopy {
+  padding: 10px 12px;
+  margin-top: 6px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.writerRequest .newCopy {
+  background: var(--wash);
+  border-color: color-mix(in srgb, var(--blue) 35%, var(--line));
+}
+.writerRequest .newCopy small {
+  color: var(--blue);
+}

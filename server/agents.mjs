@@ -1,3 +1,5 @@
+import { agentSchedule } from './agent-schedule.mjs'
+import { suggestions, listRequests } from './suggestions.mjs'
 import { review } from './review.mjs'
 import { formatFields } from './post-formats.mjs'
 import { submitPost } from './auto-publish.mjs'
@@ -335,11 +337,13 @@ function summary({ id, name, handle, platform, method }) {
 // explicit. Never serialize the raw account, draft, or provider record here.
 export async function routeAgent({ method, url, body, agent, store, idempotencyKey, paused = true }) {
   if (!agent || !Array.isArray(agent.accountIds)) fail(401, 'Agent authentication required.')
+  const scheduled = agentSchedule(store, agent, url, method, body)
+  if (scheduled) return scheduled
   const route =
-    /^\/v2\/social-sets(?:\/([1-9]\d*)(?:\/(queue|drafts)(?:\/([1-9]\d*)(?:\/(comments))?)?)?)?\/?$/.exec(
+    /^\/v2\/social-sets(?:\/([1-9]\d*)(?:\/(queue|requests|drafts)(?:\/([1-9]\d*)(?:\/(comments|suggestions))?)?)?)?\/?$/.exec(
       url.pathname,
     )
-  if (!route || (route[2] === 'queue' && route[3])) fail(404, 'Unknown agent route.')
+  if (!route || (route[2] !== 'drafts' && route[3])) fail(404, 'Unknown agent route.')
   const accounts = new Map(
     store
       .accounts()
@@ -348,7 +352,11 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
   )
   const describe = (account) => {
     const cap = agent.autoPublish?.[account.id]
-    return { ...summary(account), ...(cap && { auto_publish: { limit_per_24h: cap, paused } }) }
+    return {
+      ...summary(account),
+      ...(agent.scheduleAccounts?.includes(account.id) && { manage_schedule: true }),
+      ...(cap && { auto_publish: { limit_per_24h: cap, paused } }),
+    }
   }
   if (!route[1]) {
     if (method !== 'GET') fail(405, 'Account list is read-only.')
@@ -369,6 +377,10 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
           d.targets.some((t) => t.accountId === accountId) &&
           d.targets.every((t) => accounts.has(t.accountId)),
       )
+  if (route[2] === 'requests') {
+    if (method !== 'GET') fail(405, 'Revision requests are read-only.')
+    return listRequests(store, entries(), agent)
+  }
   if (route[2] === 'queue') {
     if (method !== 'GET') fail(405, 'The queue is read-only.')
     return queue(url, entries(), accountId, accounts)
@@ -398,6 +410,7 @@ export async function routeAgent({ method, url, body, agent, store, idempotencyK
   }
   const draft = entries().find((d) => d.id === Number(route[3]))
   if (!draft) fail(404, 'Draft unavailable.')
+  if (route[4] === 'suggestions') return suggestions(store, draft.id, method, body, agent)
   if (route[4]) return review(store, draft.id, method, body, agent)
   if (method === 'GET') return view(draft)
   if (method !== 'PATCH') fail(405, 'Use GET or PATCH on a draft.')

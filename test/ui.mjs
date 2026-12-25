@@ -1,3 +1,5 @@
+import { unzipSync } from 'fflate'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -199,6 +201,13 @@ try {
     'Passed desktop, calendar, profile creation, thread, images, cross-post, schedule, cancel and simulated delivery',
   )
   await click('Agents')
+  await dlg.getByText(origin + '/v2/mcp', { exact: true }).waitFor()
+  const link = await dlg.getByRole('link', { name: 'Download agent skill' }).getAttribute('href')
+  const archive = await p.request.get(origin + link)
+  assert.equal(archive.status(), 200)
+  const files = unzipSync(await archive.body())
+  assert.deepEqual(Object.keys(files), ['postdesk/SKILL.md'])
+  assert.deepEqual(Buffer.from(files['postdesk/SKILL.md']), readFileSync('skills/postdesk/SKILL.md'))
   await click('New agent')
   await p.getByLabel('Agent name').fill('Test writer')
   await dlg.getByText('Other team').click()
@@ -207,6 +216,15 @@ try {
   const file = await dlg.locator('code').innerText()
   assert(file.startsWith(temp))
   await click('Done')
+  const hosted = new Client({ name: 'ui-test', version: '1.0' })
+  await hosted.connect(
+    new StreamableHTTPClientTransport(new URL(origin + '/v2/mcp'), {
+      requestInit: { headers: { authorization: 'Bearer ' + readFileSync(file, 'utf8').trim() } },
+    }),
+  )
+  const listed = await hosted.callTool({ name: 'list_social_sets', arguments: {} })
+  assert.equal(JSON.parse(listed.content[0].text).count, 1)
+  await hosted.close()
   const client = new Client({ name: 'ui-test', version: '1.0' })
   await client.connect(
     new StdioClientTransport({

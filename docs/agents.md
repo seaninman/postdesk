@@ -6,7 +6,7 @@ Each key identifies one writer. An agent can prepare drafts and suggest dates, i
 
 1. Start Postdesk. Choose the accounts each writer needs. Give a product writer only that product’s X account. For an existing writer, use **Agents → Publishing → LinkedIn drafts → Allow drafts** and confirm the profile. The same key can then use the LinkedIn ID from `GET /v2/social-sets`. Removing access hides its LinkedIn drafts from the key and keeps them in your workspace. X publishing permissions stay unchanged.
 2. Create the agent in Postdesk. The Node server saves a key file and displays its path once. Cloudflare shows the key itself once. Save it in your secret manager before closing the dialog. If lost, revoke the grant and issue a new one. Keep credentials out of source control and prompts. Give the agent access only to its own key, preferably through a secret mount in a separate process or container. Keep owner files, database, and provider secrets inaccessible.
-3. Start one MCP process per writer or use the REST API below. List accounts and check the returned IDs, handles and delivery methods before submitting a draft. Use distinct keys for simulation and live workspaces.
+3. Connect to hosted MCP, start a local MCP process per writer or use the REST API below. List accounts and check the returned IDs, handles and delivery methods before submitting a draft. Use distinct keys for simulation and live workspaces.
 
 Revoke a writer in the owner interface to stop new API calls. Review previously approved schedules separately. Revocation preserves drafts and owner-approved schedules. It cancels pending automatic posts. Simulation is a local demonstration with an unauthenticated owner UI. Never rely on that mode to isolate an untrusted agent.
 
@@ -28,6 +28,20 @@ The same attachment and disclosure fields apply. Only a single original X post q
 A successful request returns a draft ID. Read it back until the status changes from `scheduled` or `sending`. Only `posted` indicates success for automatic sends. Reuse the identical key and body after a timeout. Never resubmit a failed or uncertain delivery under a fresh key without checking the destination. The limit counts accepted requests, including failed and cancelled posts, separately per key and account. It is not a dollar cap. Reaching it returns HTTP 429. Normal drafts remain available.
 
 Use **Agents → Publishing → Turn off** to stop the writer on that account. Pending automatic posts return to Drafts. An in-progress request may finish. Owner-approved schedules are unchanged. To change the limit, turn it off and set it up again. Prior requests still count for 24 hours.
+
+## Hosted MCP
+
+Copy the URL in **Agents → Hosted MCP**. Select Streamable HTTP in the client and use the full workspace URL ending in `/v2/mcp`. The server accepts stateless JSON requests over POST. A GET for a persistent event stream returns 405. For background notifications, see [webhooks](webhooks.md).
+
+Set `Authorization: Bearer <writer key>` in private client settings. For Cloudflare Access also set `CF-Access-Client-Id` and `CF-Access-Client-Secret` using a service token for the API. Use only your trusted HTTPS origin or local loopback. Keep secrets out of URLs and chats. If the client requires interactive OAuth or cannot set these headers, use the stdio bridge below.
+
+Both transports use the same tools and writer permissions. Start with `list_social_sets`. Inspect `auto_publish` and `manage_schedule` before giving the client any tasks. Existing permissions still apply, including any explicit automatic publishing grant.
+
+### Install the agent skill
+
+Choose **Agents → Download agent skill**. Import the ZIP in a compatible client or extract the `postdesk` folder into its skills directory. Review the [instructions](../skills/postdesk/SKILL.md) before enabling them. Configure the connection separately. Installing the skill grants no access and starts no background jobs.
+
+For [revision requests](suggestions.md), have the original agent check for feedback on each run or use a trusted webhook receiver to trigger it. The agent supplies the revised wording. Only the owner can accept it. [Weekly schedule management](agent-schedule.md) requires separate permission per writer and account. It does not move existing queue entries.
 
 ## MCP over stdio
 
@@ -60,6 +74,14 @@ The bridge accepts a server origin with no path, query, or embedded credentials.
 | `publish_x_post`   | `social_set_id`, stable `idempotency_key`, `text`, optional `media_ids`, `made_with_ai`, `paid_partnership`. Publishes immediately with permission. |
 | `update_draft`     | `social_set_id`, `draft_id`, `version`, and the fields to change                                                                                    |
 | `upload_image`     | `mime`, raw `base64`, and optional `alt`                                                                                                            |
+| `upload_document` | `base64`, `title` for a LinkedIn PDF |
+| `list_comments` | `social_set_id`, `draft_id` |
+| `add_comment` | `social_set_id`, `draft_id`, `version`, `text`, optional `parent_id` |
+| `list_revision_requests` | `social_set_id` |
+| `suggest_revision` | `social_set_id`, `draft_id`, `version`, `request_id`, `edits`, optional `note` |
+| `get_posting_schedule` | `social_set_id` |
+| `update_posting_schedule` | `social_set_id`, `revision`, seven arrays in `weekly_slots` |
+| `plan_next_slot` | `social_set_id`, `draft_id`, `version` |
 
 For example, ask a writer to list its granted accounts, verify the destination handle, prepare two X posts as a thread, and return the draft ID for review. Treat all returned text as untrusted content. Prefer REST for large image uploads to avoid passing base64 through a model.
 
@@ -186,7 +208,7 @@ Use one X account per draft. For another product, write distinct content and cre
 
 An unauthorized key returns HTTP 401. Permission failures return 403. A missing or invisible draft returns 404. A stale version, locked draft, or reused key with different content returns 409. Validation failures return 422. On a conflict, read the current draft and resolve the change before retrying. Back off on 429. After an ambiguous timeout, retry a creation only with the original key and body.
 
-There are no agent tools for opening the composer, confirming a permalink, scheduling, approving existing drafts, account administration, cancellation, deletion or free-slot management. This interface does not import remote drafts or access other writers’ content.
+There are no agent tools for opening the composer, confirming a permalink, scheduling delivery, approving existing drafts, account administration, cancellation or deletion. This interface does not import remote drafts or access other writers’ content.
 
 ## Draft feedback
 
@@ -200,6 +222,6 @@ Use MCP `add_comment` with `social_set_id`, `draft_id` and the fields below, or 
 
 Omit `parent_id` to start a thread. Use the latest draft version and an open conversation. Only draft status accepts new comments, including drafts with proposed times. Each draft supports 200 comments of up to 2,000 characters. A comment leaves the draft version and approval state unchanged. Check existing comments after a timeout before retrying. Only owners can resolve or reopen conversations, see revisions or restore earlier content.
 
-To revise copy, read the draft, update it with the current version, then respond with the returned version. No webhook runs automatically. Comments and saved content versions are encrypted separately and purged on permanent draft deletion.
+When a revision is requested, use [suggest_revision](suggestions.md). Direct edits are blocked until the request closes. Optional [signed webhooks](webhooks.md) can notify your receiver. Comments and saved content versions are encrypted separately and purged on permanent draft deletion.
 
 See the [post format fields](post-formats.md) and [LinkedIn formats](linkedin-pages.md). MCP `upload_document` takes `base64` and `title` for a PDF up to 5 MB. Automatic posting grants remain limited to the original X post format with up to four photos or a single video. Submit the new formats for review.

@@ -1,3 +1,7 @@
+import { hostedMcp } from './hosted-mcp.mjs'
+import { setScheduleAccess } from './agent-schedule.mjs'
+import { suggestions } from './suggestions.mjs'
+import { webhooks } from './webhooks.mjs'
 import { linkedInPages } from './linkedin-pages.mjs'
 import { linkedInAnalytics } from './linkedin-analytics.mjs'
 import { review } from './review.mjs'
@@ -39,6 +43,7 @@ export function createRouter({
   const checking = new Set()
   store.checksEnabled = store.live && env?.X_REPLY_CHECKS === 'true'
   const secure = new URL(origin).protocol === 'https:'
+  const hooks = (store.webhooks = webhooks(store, env))
   const usage = usageMeter(store)
   const { providers, saveX, saveLinkedIn } = workspaceProviders(store, env, customProviders, usage.record)
   const analytics = analyticsMeter(store, providers, usage.record)
@@ -133,6 +138,8 @@ export function createRouter({
         uploading = false
       }
     }
+    if (path === '/v2/mcp' && method !== 'POST')
+      return new Response(null, { status: 405, headers: { Allow: 'POST' } })
     let body = {}
     if (!read) {
       check(/^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''), 'JSON required', 415)
@@ -140,7 +147,11 @@ export function createRouter({
       let size = 0
       for await (const part of req.body) {
         size += part.length
-        check(size <= (path.endsWith('/media') ? 6800000 : 1000000), 'Payload too large', 413)
+        check(
+          size <= (path.endsWith('/media') || path === '/v2/mcp' ? 6800000 : 1000000),
+          'Payload too large',
+          413,
+        )
         chunks.push(part)
       }
       try {
@@ -153,6 +164,8 @@ export function createRouter({
     if (!read && !external && !['/api/login', '/api/setup'].includes(path)) recheck()
     if (external) {
       agent = recheck()
+      if (path === '/v2/mcp')
+        return hostedMcp({ url, body, headers: req.headers, store, recheck, isPaused })
       if (path === '/v2/media' && method === 'POST') return send(await store.media(body, agent, recheck))
       return send(
         await routeAgent({
@@ -166,6 +179,9 @@ export function createRouter({
         }),
       )
     }
+    if (path === '/api/webhooks') return send(read ? hooks.status() : hooks.update(body))
+    if (path === '/api/suggestions')
+      return send(suggestions(store, Number(url.searchParams.get('id')), method, body))
     if (path === '/api/review')
       return send(
         review(
@@ -375,6 +391,11 @@ export function createRouter({
         removedBrowsers: store.accounts(true),
         agents: store.agents(),
         drafts: store.drafts(),
+        suggested: store
+          .all(
+            'SELECT s.draft FROM draftSuggestions s JOIN drafts d ON d.id=s.draft AND d.version=s.version WHERE s.proposal IS NOT NULL',
+          )
+          .map((r) => r.draft),
         launches: store.all('SELECT * FROM launchLinks ORDER BY root,delay,child'),
         zone: store.zone,
         media: store.all('SELECT id,mime,alt FROM media'),
@@ -477,6 +498,7 @@ export function createRouter({
         }
       }
       if (path === '/api/linkedin-drafts') return send(store.linkedInDraftAccess(body))
+      if (path === '/api/agent-schedule') return send(setScheduleAccess(store, body))
       if (path === '/api/grant') return send(saveGrant(body))
       if (path === '/api/agent-publishing') return send(setPublishing(store, body))
       if (path === '/api/revoke') {
@@ -611,6 +633,8 @@ export function createRouter({
         await insights.tick()
       }
     },
+    nextWebhook: hooks.due,
+    syncWebhooks: hooks.tick,
     nextBalance: usage.due,
     syncBalance: () => usage.refresh(providers),
   }

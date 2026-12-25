@@ -3,6 +3,7 @@ import { api, Avatar } from './kit'
 
 export function AgentPublishing({ agent, state, action, busy, run, reload, open, notify }) {
   const [selected, select] = useState(null)
+  const [scheduleId, selectSchedule] = useState(null)
   const [limit, setLimit] = useState('1')
   const [confirmed, confirm] = useState(false)
   const members = state.accounts.filter((a) => a.platform === 'linkedin' && a.method === 'api')
@@ -12,6 +13,12 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
     await reload()
     open('agents')
     notify(enabled ? 'LinkedIn draft access granted' : 'LinkedIn draft access removed')
+  }
+  const changeSchedule = async (account, enabled) => {
+    await api('/api/agent-schedule', { id: agent.id, accountId: account.id, enabled, confirm: true })
+    await reload()
+    open('agents')
+    notify(enabled ? 'Posting time access granted' : 'Posting time access removed')
   }
   const save = async (account, cap) => {
     const { cancelled } = await api('/api/agent-publishing', {
@@ -53,7 +60,10 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
                   <button
                     className="btn"
                     disabled={busy || last || selected?.id === member.id}
-                    onClick={() => select(member)}
+                    onClick={() => {
+                      selectSchedule(null)
+                      select(member)
+                    }}
                   >
                     {allowed ? 'Remove access' : 'Allow drafts'}
                   </button>
@@ -63,7 +73,7 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
                   <>
                     <p>
                       {allowed
-                        ? 'Existing drafts will stay in your workspace.'
+                        ? 'Existing drafts stay in your workspace. Any posting time access for this account also ends.'
                         : 'Anyone with this key can create drafts, edit its own drafts and suggest times for this profile.'}
                     </p>
                     {action(
@@ -112,6 +122,7 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
                       className="btn"
                       disabled={busy || selected?.id === account.id}
                       onClick={() => {
+                        selectSchedule(null)
                         select(account)
                         confirm(false)
                         setLimit('1')
@@ -180,6 +191,62 @@ export function AgentPublishing({ agent, state, action, busy, run, reload, open,
           )}
         </>
       )}
+      <h3>Posting times</h3>
+      <p>
+        Choose where <strong>{agent.name}</strong> can change recurring weekly slots and propose the next
+        free time for its drafts. This permission never approves a post.
+      </p>
+      {state.accounts
+        .filter((a) => agent.accountIds.includes(a.id))
+        .map((account) => {
+          const allowed = agent.scheduleAccounts?.includes(account.id)
+          const name = account.platform === 'x' || account.page ? account.handle : account.name
+          const editing = scheduleId === account.id
+          return (
+            <React.Fragment key={account.id}>
+              <div className="accountrow">
+                <Avatar a={account} size={32} badge />
+                <div className="grow">
+                  <strong>{name}</strong>
+                  <small>
+                    {allowed ? 'Can edit posting times' : 'No posting time access'} · ID {account.id}
+                  </small>
+                </div>
+                <button
+                  className="btn"
+                  disabled={busy}
+                  aria-label={
+                    (allowed ? 'Remove posting time access for ' : 'Allow posting times for ') + name
+                  }
+                  aria-expanded={editing}
+                  onClick={() => {
+                    select(null)
+                    selectSchedule(editing ? null : account.id)
+                  }}
+                >
+                  {allowed ? 'Remove' : 'Allow times'}
+                </button>
+              </div>
+              {editing && (
+                <>
+                  <p>
+                    {allowed
+                      ? 'The current schedule and proposed times will stay in place. This key will lose access to the weekly schedule.'
+                      : 'Anyone with this key can read and replace weekly slots for ' +
+                        name +
+                        ' in ' +
+                        state.zone +
+                        '. This affects future suggestions for everyone using this account. Existing plans and scheduled posts stay in place.'}
+                  </p>
+                  {action(
+                    (allowed ? 'Confirm removal for ' : 'Grant posting time access for ') + name,
+                    () => changeSchedule(account, !allowed),
+                  )}
+                </>
+              )}
+            </React.Fragment>
+          )
+        })}
       <button className="btn full" disabled={busy} onClick={() => open('agents')}>
         Back to agents
       </button>

@@ -69,6 +69,8 @@ export class Workspace extends DurableObject {
   // quarantines interrupted deliveries on cold start before another claim.
   async schedule() {
     const times = []
+    const hook = this.app.nextWebhook()
+    if (hook) times.push(hook)
     const nextAnalytics = this.app.nextAnalytics()
     if (nextAnalytics) times.push(nextAnalytics)
     const nextBalance = this.app.nextBalance()
@@ -136,6 +138,11 @@ export class Workspace extends DurableObject {
     } catch {
       // The SQL outbox survives an R2 outage. Keep the next post on time.
       console.error('Private media cleanup deferred')
+    }
+    try {
+      await this.app.syncWebhooks()
+    } catch {
+      console.error('Webhook delivery deferred')
     }
     await this.schedule()
   }
