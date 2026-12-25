@@ -881,3 +881,29 @@ test('hosted MCP uses the same writer scope, revisions and schedule checks in wo
   await request('/api/revoke', { id: writer })
   assert.equal((await send(url, { method: 'POST', headers })).status, 401)
 })
+
+test('website report requires an owner session and an explicit service binding', async (t) => {
+  const { start, request, login } = fixture(t)
+  const path = '/api/website-analytics'
+  await start()
+  await login()
+  await request(path, null, 404)
+  assert.equal((await request('/api/state')).websiteAnalytics, undefined)
+  const calls = []
+  await start({}, [], {
+    WEBSITE_REPORTS: (req) => {
+      calls.push([req.url, req.headers.has('cookie'), req.headers.has('authorization')])
+      return Response.json({ totals: { active: 3 } })
+    },
+  })
+  await request(path, null, 403, 'writer')
+  await request(path + '?days=120', null, 400)
+  await request(path, {}, 404)
+  assert.equal(calls.length, 0)
+  assert.equal((await request('/api/state')).websiteAnalytics, true)
+  assert.deepEqual(await request(path + '?days=7&agent=bad'), { totals: { active: 3 } })
+  assert.deepEqual(calls, [['https://reports.internal/report?days=7', false, false]])
+  await request('/api/logout', {})
+  await request(path, null, 401)
+  assert.equal(calls.length, 1)
+})

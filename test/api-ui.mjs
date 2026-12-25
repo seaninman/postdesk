@@ -97,7 +97,15 @@ const { server } = createApp({
   providers,
   ownerPassword,
   folder,
-  env: { X_REPLY_CHECKS: 'true' },
+  env: {
+    X_REPLY_CHECKS: 'true',
+    WEBSITE_REPORTS: {
+      fetch() {
+        const totals = { active: 5, visitors: 4, upvotes: 1, conversionRate: 25 }
+        return Response.json({ totals, converted: 1, series: [{ day: '2026-01-10', ...totals }] })
+      },
+    },
+  },
 })
 server.listen(port, '127.0.0.1')
 await once(server, 'listening')
@@ -143,6 +151,18 @@ try {
   await page.getByLabel('Owner password').fill(ownerPassword)
   await click('Sign in')
   await page.locator('.insights').waitFor()
+  await click('Website')
+  const website = page.locator('.websiteReport')
+  await website.getByText('1 of 4').waitFor()
+  await website.getByRole('button', { name: /Visitor conversion/ }).click()
+  await website.getByRole('slider', { name: 'Visitor conversion by day' }).waitFor()
+  assert.match(await website.innerText(), /25%/)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await website.getByLabel('Website date range').selectOption('7')
+  await website.getByText('1 of 4').waitFor()
+  assert.ok(await website.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+  await page.setViewportSize({ width: 1320, height: 920 })
+  await click('X performance')
   assert.equal(analyticsCalls, 0)
   await click('Write')
   const connect = async () => {

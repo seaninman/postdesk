@@ -421,3 +421,22 @@
     font-size: 12px;
   }
 }
+.insTabs {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.websiteReport .webPeriod {
+  margin: 0 0 16px;
+}
+.websiteReport .insDetails:empty {
+  display: none;
+}
+@media (max-width: 520px) {
+  .insTabs:has(button:nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .websiteReport .insRow h1 {
+    width: 100%;
+  }
+}

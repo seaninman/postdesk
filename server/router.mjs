@@ -39,6 +39,7 @@ export function createRouter({
   serveAsset,
   immediate = true,
 }) {
+  const websiteAnalytics = !!store.live && typeof env?.WEBSITE_REPORTS?.fetch === 'function'
   const publicReply = publicReplies()
   const checking = new Set()
   store.checksEnabled = store.live && env?.X_REPLY_CHECKS === 'true'
@@ -351,6 +352,17 @@ export function createRouter({
       }
       return redirect('/?connection=success')
     }
+    if (path === '/api/website-analytics') {
+      check(websiteAnalytics && read, 'Website analytics unavailable', 404)
+      const days = Number(url.searchParams.get('days') ?? '30')
+      check([7, 30, 90].includes(days), 'Choose a 7, 30 or 90 day report.', 400)
+      // Use the private service binding without forwarding owner cookies or credentials.
+      const response = await env.WEBSITE_REPORTS.fetch('https://reports.internal/report?days=' + days)
+      check(response.ok, 'Report unavailable', 502)
+      const report = await response.json()
+      recheck()
+      return send(report)
+    }
     if (path === '/api/analytics') {
       if (read) {
         const report = analytics.report({
@@ -384,6 +396,7 @@ export function createRouter({
           ? store.get('SELECT coalesce(sum(size),0) AS used FROM media WHERE key IS NULL').used
           : undefined,
         mediaEnabled: store.mediaEnabled ?? true,
+        ...(websiteAnalytics && { websiteAnalytics: true }),
         canSetX: !!saveX,
         canSetLinkedIn: !!saveLinkedIn,
         usage: usage.summary(),

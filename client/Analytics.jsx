@@ -11,6 +11,7 @@ import {
 import { acct, api, Avatar, fmt, Modal } from './kit'
 import { PublishingActivity } from './Organization'
 import './analytics.css'
+import { WebsiteAnalytics } from './WebsiteAnalytics'
 import { LinkedInPanel, liLabels } from './LinkedInPanel'
 
 const defaultLabels = {
@@ -51,8 +52,8 @@ function value(k, n) {
 const timestamp = (ms, zone) =>
   ms ? DateTime.fromMillis(ms, { zone }).toFormat('LLL d, h:mm a') : 'No data yet'
 
-function Trend({ report, labels = defaultLabels, note }) {
-  const [key, metric] = useState('impressions')
+function Trend({ report, labels = defaultLabels, note, initialMetric = 'impressions', empty }) {
+  const [key, metric] = useState(initialMetric)
   const [hover, point] = useState(null)
   const { totals, series } = report
   const samples = series.map((d) => d[key])
@@ -154,7 +155,10 @@ function Trend({ report, labels = defaultLabels, note }) {
               ))}
             </div>
             <div className="insDates">
-              {[0, 0.25, 0.5, 0.75, 1].map((n) => (
+              {(series.length < 5
+                ? series.map((_, i) => i / Math.max(1, series.length - 1))
+                : [0, 0.25, 0.5, 0.75, 1]
+              ).map((n) => (
                 <span key={n}>
                   {fmt(series[Math.round(n * (series.length - 1))].day, 'UTC', 'LLL d')}
                 </span>
@@ -163,9 +167,10 @@ function Trend({ report, labels = defaultLabels, note }) {
           </>
         ) : (
           <div className="insNoSamples">
-            {['followerGrowth', 'conversionRate'].includes(key)
-              ? 'Growth needs two days of follower data.'
-              : 'No samples for this metric yet.'}
+            {empty ||
+              (['followerGrowth', 'conversionRate'].includes(key)
+                ? 'Growth needs two days of follower data.'
+                : 'No samples for this metric yet.')}
           </div>
         )}
         <p>{hint}</p>
@@ -640,11 +645,18 @@ export function Analytics({ state, select, button, accountId, notify, reload, an
                 LinkedIn
               </button>
             )}
+            {state.websiteAnalytics && (
+              <button aria-pressed={current === 'website'} onClick={() => switchTab('website')}>
+                Website
+              </button>
+            )}
             <button aria-pressed={current === 'activity'} onClick={() => switchTab('activity')}>
               Publishing activity
             </button>
           </div>
-          {current === 'linkedin' && members.length ? (
+          {current === 'website' && state.websiteAnalytics ? (
+            <WebsiteAnalytics Trend={Trend} />
+          ) : current === 'linkedin' && members.length ? (
             <LinkedInPanel
               {...{ state, members, accountId, analyticsReturn, notify, Trend, Ranking, BestTimes }}
             />

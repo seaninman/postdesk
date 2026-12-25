@@ -26,7 +26,7 @@ export function fixture(t, outboundService = () => new Response(null, { status: 
   const bindings = { OWNER_PASSWORD: random(), WORKSPACE_KEY: random(), PUBLIC_ORIGIN: origin }
   let runtime,
     cookie = ''
-  async function start(overrides = {}, r2Buckets = ['MEDIA']) {
+  async function start(overrides = {}, r2Buckets = ['MEDIA'], serviceBindings = {}) {
     await runtime?.dispose()
     runtime = new Miniflare(
       convertV4MiniflareOptions({
@@ -41,6 +41,7 @@ export function fixture(t, outboundService = () => new Response(null, { status: 
             bindings: { ...bindings, ...overrides },
             r2Buckets,
             durableObjects: { WORKSPACE: { className: 'Workspace', useSQLite: true } },
+            serviceBindings,
             outboundService,
           },
         ],
