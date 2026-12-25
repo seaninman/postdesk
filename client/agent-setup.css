@@ -1,36 +1,136 @@
-.agentSetup {
+.connectionList h3,
+.connectionGuide h3 {
+  margin: 19px 0 9px;
+}
+.connectionGrid {
   display: grid;
-  gap: 12px;
-  border-top: 1px solid var(--line);
-  margin-top: 16px;
-  padding-top: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
 }
-.agentSetup h3,
-.agentSetup p {
-  margin: 0;
+.connectionGrid button {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 2px 5px #16233607;
+  min-height: 86px;
 }
-.agentSetup .agentUrl {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.connectionGrid button:hover {
+  border-color: var(--blue);
+  background: var(--wash);
+}
+.connectionGrid button > svg {
+  margin: 3px 0 0 auto;
+  color: var(--soft);
+}
+.connectionGrid strong {
+  font-size: 14px;
+  font-weight: 610;
+}
+.connectionGrid small {
+  font-size: 12.5px;
+  margin-top: 4px;
+  line-height: 1.42;
+  font-weight: 420;
+}
+.connectionIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: white;
+  flex-shrink: 0;
+}
+.connectionGuide {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.connectionGuide a {
+  display: inline-flex;
+  text-decoration: none;
+}
+.connectionGuide .backMethods {
+  margin-left: -6px;
+}
+.connectionGuide p {
+  margin: 8px 0 12px;
+}
+.connectionGuide ol {
+  padding-left: 21px;
+  line-height: 1.7;
+}
+.connectionGuide li {
+  margin: 8px 0;
+}
+.connectionGuide .check {
+  margin: 10px 0;
+  font-weight: 480;
+  font-size: 13px;
+}
+.connectionSnippet {
   background: var(--side);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 5px;
-  margin-top: 5px;
+  border-radius: 10px;
+  margin: 12px 0;
 }
-.agentSetup .agentUrl code {
-  flex: 1;
-  overflow-wrap: anywhere;
-  min-width: 0;
-  user-select: all;
-  border: 0;
-  padding: 4px;
-  background: none;
+.connectionSnippet > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 12px;
 }
-.agentSetup .agentUrl button {
+.connectionSnippet button {
+  font-size: 12px;
   color: var(--blue);
+  flex-shrink: 0;
 }
-.agentSetup a {
-  text-decoration: none;
+.connectionSnippet code {
+  white-space: pre-wrap;
+  border: none;
+  background: transparent;
+  max-height: 260px;
+  overflow: auto;
+  user-select: all;
+  word-break: break-word;
+}
+.writerHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 17px;
+  margin: 22px 0 8px;
+}
+.writerHeading h3 {
+  margin: 0;
+}
+.settingsWindow .writerRow {
+  padding: 12px 0;
+}
+.settingsWindow .writerRow small {
+  line-height: 1.45;
+}
+@media (max-width: 530px) {
+  .connectionGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+  .connectionGrid button {
+    align-items: center;
+    padding: 10px;
+    min-height: 61px;
+  }
+  .connectionGrid small {
+    margin-top: 1px;
+  }
+  .settingsWindow .writerRow .grow {
+    min-width: 70%;
+  }
 }

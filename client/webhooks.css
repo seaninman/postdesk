@@ -1,11 +1,5 @@
-.agentHooks {
-  border-top: 1px solid var(--line);
-  margin-top: 12px;
-}
-.agentHooks [aria-expanded='true'] svg:last-child {
-  transform: rotate(180deg);
-}
 .hookSettings {
+  margin-top: 16px;
   padding: 12px;
   background: var(--side);
   border-radius: 10px;

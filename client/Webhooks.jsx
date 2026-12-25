@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react'
-import { ChevronDown, Webhook } from 'lucide-react'
 import { api } from './kit'
 import './webhooks.css'
 
@@ -9,7 +8,7 @@ const labels = {
   publishing: 'Published posts, failures and uncertain delivery',
 }
 
-function Settings() {
+export function Webhooks() {
   const [info, show] = useState(null),
     [selected, select] = useState([]),
     [confirm, request] = useState(null)
@@ -161,18 +160,5 @@ function Settings() {
         </>
       )}
     </div>
-  )
-}
-export function Webhooks() {
-  const [open, expand] = useState(false)
-  return (
-    <section className="agentHooks">
-      <button type="button" className="accountrow" aria-expanded={open} onClick={() => expand(!open)}>
-        <Webhook size={17} />
-        <span className="grow">Webhooks</span>
-        <ChevronDown size={15} />
-      </button>
-      {open && <Settings />}
-    </section>
   )
 }

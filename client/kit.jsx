@@ -107,7 +107,7 @@ export function Avatar({ a, size = 36, badge = false }) {
     </span>
   )
 }
-export function Modal({ title, close, children, wide = false }) {
+export function Modal({ title, close, children, wide = false, sidebar }) {
   const ref = useRef(null)
   useEffect(() => {
     const node = ref.current
@@ -117,7 +117,7 @@ export function Modal({ title, close, children, wide = false }) {
   return (
     <dialog
       ref={ref}
-      className={wide ? 'wide' : ''}
+      className={sidebar ? 'settingsWindow' : wide ? 'wide' : ''}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault()
@@ -127,6 +127,7 @@ export function Modal({ title, close, children, wide = false }) {
         if (e.target === ref.current) close()
       }}
     >
+      {sidebar}
       <div className="dialogbody">
         <header>
           <h2>{title}</h2>

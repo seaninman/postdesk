@@ -83,7 +83,7 @@ Open **Trash** beside workspace settings in the sidebar. Select a draft and choo
 
 Open **Agents**, create a writer, and grant only the accounts it needs. Local installs save a private key file. Cloudflare shows the key once. Give each agent only its own key. The [integration guide](docs/agents.md) includes MCP configuration, REST requests and retry behavior.
 
-For hosted MCP, copy the endpoint from **Agents** and select **Download agent skill**. The [skill](skills/postdesk/SKILL.md) contains instructions only. Provide credentials separately through your client's secret settings.
+Open **Agents** to [choose a connection](docs/agents.md#pick-a-connection). Copy the endpoint from **Hosted MCP**. For the optional instructions, choose **Agent skills → Download agent skill**. The [skill](skills/postdesk/SKILL.md) contains instructions only. Provide credentials separately through your client's secret settings.
 
 - [Request a revision](docs/suggestions.md) from the original writer in **Comments**. Compare the proposed text and choose whether to apply it.
 - Give a writer [posting time access](docs/agent-schedule.md) per account to maintain recurring slots and propose the next available time.

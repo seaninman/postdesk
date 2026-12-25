@@ -8,7 +8,7 @@ Postdesk opens Analyze on normal loads. First-time setup and account authorizati
 
 ## Getting started
 
-1. In Analyze, choose how many recent posts to request per profile (5 to 100, default 10). Set the workspace's daily analytics budget.
+1. Open **Workspace settings → X analytics** or **Analyze → X performance → Settings**. If a refresh is blocked, choose **Adjust daily limit** in the refresh dialog. Choose how many recent posts to request per profile (5 to 100, default 10). Set the workspace's daily analytics budget.
 2. For a one-time check, leave automatic refresh off, save the budget and confirm a manual refresh on the intended profile. Check the last successful import time before interpreting the report.
 3. For ongoing collection, select the profiles and frequency, then confirm. Daily reads begin at 06:00 the next day in the workspace timezone. Existing daily schedules stay on that setting. Faster schedules start at the next matching hour, possibly today. Every 12 hours runs at 06:00 and 18:00. Every 6, 3, 2 or 1 hours starts its daily cycle at midnight. Missed runs after downtime result in one snapshot per overdue profile.
 4. To stop future collection, clear the selected profiles and set the daily budget to $0. Existing snapshots expire automatically. Wait for any in-progress lookup to finish before changing settings.

@@ -4,9 +4,9 @@ import React, { useState, useEffect, useRef } from 'react'
 import { DateTime } from 'luxon'
 import { localMinute } from '../server/calendar.mjs'
 import { DraftReview } from './DraftReview'
-import { Appearance } from './Appearance'
-import { AgentSetup } from './AgentSetup'
-import { Webhooks } from './Webhooks'
+import { SettingsNav, GeneralSettings, settingsSection } from './Settings'
+import { WorkspaceBudget } from './Analytics'
+import { AgentSetup, AgentGuide, guideTitle } from './AgentSetup'
 import { AgentPublishing } from './AgentPublishing'
 import { Plus, Check, Clock3, ChevronRight, Bot, Layers, RefreshCw } from 'lucide-react'
 import {
@@ -39,7 +39,8 @@ const titles = {
   xapp: 'X API setup',
   linkedinApp: 'LinkedIn setup',
   delivery: 'API delivery',
-  agents: 'Agents',
+  agents: 'Agents & integrations',
+  budget: 'X analytics',
   grant: 'New agent',
   revoke: 'Revoke access?',
   destinations: 'Choose destinations',
@@ -51,7 +52,7 @@ const titles = {
   reference: 'Post options',
   checkReply: 'Check this reply on X?',
   slots: 'Posting times',
-  settings: 'Workspace settings',
+  settings: 'General',
   history: 'Draft activity',
   comments: 'Draft comments',
   file: 'Agent key saved',
@@ -224,8 +225,10 @@ export function Dialogs({
   notify,
   selectDest,
   refetch,
+  budgetChanged,
 }) {
   const { kind, value } = modal
+  const section = settingsSection(kind)
   const t = d?.targets[tabIndex] || d?.targets[0]
   const a = acct(state, accountId) || state.accounts[0]
   const [ids, setIds] = useState(kind === 'destinations' ? d.targets.map((t) => t.accountId) : [])
@@ -373,7 +376,10 @@ export function Dialogs({
     )
   return (
     <Modal
-      title={schedule && confirm ? 'Review schedule' : titles[kind]}
+      title={
+        kind === 'agentGuide' ? guideTitle(value) : schedule && confirm ? 'Review schedule' : titles[kind]
+      }
+      sidebar={section && <SettingsNav {...{ state, section, open, busy }} />}
       close={() => !busy && close()}
       wide={confirm}
     >
@@ -898,14 +904,27 @@ export function Dialogs({
       {kind === 'agentPublishing' && (
         <AgentPublishing agent={value} {...{ state, action, busy, run, reload, open, notify }} />
       )}
+      {kind === 'agentGuide' && <AgentGuide key={value} id={value} {...{ state, open }} />}
       {kind === 'agents' && (
         <>
-          <p>
-            Use Publishing for LinkedIn drafts, automatic X posting and posting time permissions. Each
-            permission applies to one writer and account.
-          </p>
+          <AgentSetup open={open} />
+          <div className="writerHeading">
+            <h3>Agent keys</h3>
+            <button className="btn primary" onClick={() => open('grant')} disabled={!accounts.length}>
+              <Plus size={16} /> New agent
+            </button>
+          </div>
+          <small>
+            {!accounts.length
+              ? 'Connect a social account to create your first key.'
+              : !state.agents.length
+                ? 'Create a separate draft-only key for each agent.'
+                : state.live
+                  ? 'Manage profile access, automatic posting and posting times under Publishing.'
+                  : 'Demo keys work only in this local simulation.'}
+          </small>
           {state.agents.map((agent) => (
-            <div className="accountrow" key={agent.id}>
+            <div className="accountrow writerRow" key={agent.id}>
               <Bot size={20} />
               <div className="grow">
                 <strong>{agent.name}</strong>
@@ -929,13 +948,6 @@ export function Dialogs({
               </button>
             </div>
           ))}
-          <button className="btn primary full" onClick={() => open('grant')} disabled={!accounts.length}>
-            <Plus size={16} />
-            New agent
-          </button>
-          <AgentSetup />
-          {state.live && <Webhooks />}
-          {!state.live && <div className="note">Demo keys work only in this local simulation.</div>}
         </>
       )}
       {kind === 'grant' && (
@@ -945,8 +957,7 @@ export function Dialogs({
             const name = new FormData(e.currentTarget).get('name')
             run(async () => {
               const result = await api('/api/grant', { name, accountIds: ids })
-              if (result.token) open('token', result.token)
-              else open('file', result.file)
+              open(result.token ? 'token' : 'file', { secret: result.token || result.file, guide: value })
               await reload()
             })
           }}
@@ -975,7 +986,7 @@ export function Dialogs({
         <>
           <p>
             Save this key in a secret manager now. Postdesk can’t show it again. Share it only with this
-            agent, through its private key file.
+            agent, through a private credential field or key file.
           </p>
           <label>
             Draft-only key
@@ -984,7 +995,7 @@ export function Dialogs({
               autoComplete="off"
               spellCheck={false}
               type={showKey ? 'text' : 'password'}
-              value={value}
+              value={value.secret}
               onFocus={(event) => event.currentTarget.select()}
             />
           </label>
@@ -998,7 +1009,7 @@ export function Dialogs({
               onClick={() =>
                 run(async () => {
                   try {
-                    await navigator.clipboard.writeText(value)
+                    await navigator.clipboard.writeText(value.secret)
                     notify('Key copied')
                   } catch {
                     fail('Show the key and copy it manually.')
@@ -1010,10 +1021,12 @@ export function Dialogs({
             </button>
           </div>
           <p>
-            Set POSTDESK_TOKEN_FILE to the agent’s file path. Keep the key out of chat and version
-            control.
+            Keep the key out of chat and version control. The local bridge reads its file path from
+            POSTDESK_TOKEN_FILE.
           </p>
-          {action('Done', close)}
+          {value.guide
+            ? action('Continue setup', () => open('agentGuide', value.guide))
+            : action('Done', close)}
         </>
       )}
       {kind === 'file' && (
@@ -1022,12 +1035,14 @@ export function Dialogs({
             The key was saved on the server. Give only this file to the intended agent. Its path is shown
             once.
           </p>
-          <code>{value}</code>
+          <code>{value.secret}</code>
           <p>
             Set POSTDESK_TOKEN_FILE to the path visible to the agent. Keep the file out of your
             repository.
           </p>
-          {action('Done', close)}
+          {value.guide
+            ? action('Continue setup', () => open('agentGuide', value.guide))
+            : action('Done', close)}
         </>
       )}
       {kind === 'revoke' && (
@@ -1451,39 +1466,16 @@ export function Dialogs({
         </>
       )}
       {kind === 'slots' && !accounts.length && <p>Connect an account first.</p>}
-      {kind === 'settings' && (
-        <>
-          <div className="note">
-            {state.live
-              ? state.paused
-                ? 'API delivery paused'
-                : 'API delivery enabled'
-              : 'Demo mode · No external publishing'}
-          </div>
-          <Appearance />
-          <p>Workspace time zone · {state.zone}</p>
-          {(state.live
-            ? ['xapp', 'linkedinApp', 'delivery', 'accounts', 'agents', 'slots']
-            : ['accounts', 'agents', 'slots']
-          ).map((k) => (
-            <button key={k} className="accountrow" onClick={() => open(k)}>
-              {titles[k]}
-              <div className="grow" />
-              <ChevronRight size={16} />
-            </button>
-          ))}
-          {state.live ? (
-            action('Sign out', async () => {
-              await api('/api/logout', {})
-              location.reload()
-            })
-          ) : (
-            <p>
-              Run the regular workspace to add browser profiles. Only automated delivery needs API
-              credentials.
-            </p>
-          )}
-        </>
+      {kind === 'settings' && <GeneralSettings {...{ state, open, busy, run }} />}
+      {kind === 'budget' && (
+        <WorkspaceBudget
+          {...{ state, open, wait }}
+          complete={(msg) => {
+            budgetChanged()
+            close()
+            notify(msg)
+          }}
+        />
       )}
       {['history', 'comments'].includes(kind) && d.status !== 'trashed' && (
         <DraftReview key={d.id} {...{ state, d, kind, reload, close, notify }} />

@@ -29,6 +29,17 @@ A successful request returns a draft ID. Read it back until the status changes f
 
 Use **Agents → Publishing → Turn off** to stop the writer on that account. Pending automatic posts return to Drafts. An in-progress request may finish. Owner-approved schedules are unchanged. To change the limit, turn it off and set it up again. Prior requests still count for 24 hours.
 
+## Pick a connection
+
+Open **Agents** in the sidebar or **Workspace settings → Agents & integrations**. A guide helps configure a client. Opening a guide never authorizes an agent. A listed key means the owner issued credentials, without proving a client is connected.
+
+- **Grokbot** offers a copyable prompt for a read-only check of profiles and open revision requests. Use the agent’s private secret fields if it needs credentials. If it cannot send custom headers, keep the REST integration or use the local bridge with a compatible client.
+- **Claude Code** and **Cursor** provide project configuration with environment variable references. Review the endpoint in a trusted project before loading secrets. See the [Claude Code MCP guide](https://code.claude.com/docs/en/mcp) and [Cursor MCP guide](https://cursor.com/docs/context/mcp).
+- **Hosted MCP**, **REST API** and **Local MCP** offer client-independent setup. For HTTPS workspaces protected by Cloudflare Access, select the Cloudflare checkbox to include both service headers or file paths. Postdesk remembers this choice for the tab. Copying a template never includes key values.
+- **Agent skills** downloads the instructions below. **Webhooks** opens [receiver settings](webhooks.md).
+
+For a new writer, choose **New agent** inside a guide, select its accounts and save its key privately. Choose **Continue setup** to return to the guide. Reuse an existing key only for the same writer.
+
 ## Hosted MCP
 
 Copy the URL in **Agents → Hosted MCP**. Select Streamable HTTP in the client and use the full workspace URL ending in `/v2/mcp`. The server accepts stateless JSON requests over POST. A GET for a persistent event stream returns 405. For background notifications, see [webhooks](webhooks.md).
@@ -39,7 +50,7 @@ Both transports use the same tools and writer permissions. Start with `list_soci
 
 ### Install the agent skill
 
-Choose **Agents → Download agent skill**. Import the ZIP in a compatible client or extract the `postdesk` folder into its skills directory. Review the [instructions](../skills/postdesk/SKILL.md) before enabling them. Configure the connection separately. Installing the skill grants no access and starts no background jobs.
+Choose **Agents → Agent skills → Download agent skill**. Import the ZIP in a compatible client or extract the `postdesk` folder into its skills directory. Review the [instructions](../skills/postdesk/SKILL.md) before enabling them. Configure the connection separately. Installing the skill grants no access and starts no background jobs.
 
 For [revision requests](suggestions.md), have the original agent check for feedback on each run or use a trusted webhook receiver to trigger it. The agent supplies the revised wording. Only the owner can accept it. [Weekly schedule management](agent-schedule.md) requires separate permission per writer and account. It does not move existing queue entries.
 

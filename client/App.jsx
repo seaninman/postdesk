@@ -17,6 +17,7 @@ function App() {
   const [state, setState] = useState(null),
     [active, setActive] = useState(null),
     [index, setIndex] = useState(0)
+  const [budgetVersion, setBudgetVersion] = useState(0)
   const [setup, setSetup] = useState(false)
   const [analyticsReturn] = useState(() => {
     const params = new URLSearchParams(location.search)
@@ -387,7 +388,9 @@ function App() {
       {view === 'Usage' ? (
         <Usage {...{ state, button, warn, open }} />
       ) : view === 'Analyze' ? (
-        <Analytics {...{ state, select, button, accountId, notify, reload, analyticsReturn }} />
+        <Analytics
+          {...{ state, select, button, accountId, notify, reload, analyticsReturn, budgetVersion }}
+        />
       ) : view === 'Plan' ? (
         <Calendar {...{ state, view, select, button, accountId, open, newDraft, reload, notify }} />
       ) : d ? (
@@ -469,6 +472,7 @@ function App() {
       ) : (
         modal && (
           <Dialogs
+            budgetChanged={() => setBudgetVersion((v) => v + 1)}
             key={modal.kind}
             {...{
               modal,

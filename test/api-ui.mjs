@@ -314,7 +314,82 @@ try {
   await click('Refresh LinkedIn photo for Test Member')
   await dialog.locator('img[src^="/api/photos/' + memberId + '?"]').evaluate((img) => img.decode())
   await click('Close')
-  await click('Agents')
+  await click('Workspace settings')
+  const go = (name) => dialog.getByRole('navigation').getByRole('button', { name, exact: true }).click()
+  const shot = async (name) => {
+    if (process.env.POSTDESK_TEST_SHOT)
+      await dialog.screenshot({ path: '.wrangler/setup-' + name + '.png' })
+  }
+  await shot('general')
+  // Use the local fixture for every request, including the simulated HTTPS deployment.
+  const secure = await browser.newPage()
+  try {
+    const deployment = 'https://workspace.example'
+    await secure.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== deployment || route.request().method() !== 'GET') return route.abort()
+      await route.fulfill({ response: await page.request.get(origin + url.pathname + url.search) })
+    })
+    await secure.goto(deployment)
+    const choose = (key) =>
+      secure.getByRole('button', { name: key, exact: true }).click({ timeout: 4000 })
+    await choose('Agents')
+    await choose('Grokbot')
+    const prompt = await secure.locator('dialog code').innerText()
+    assert.ok(prompt.includes(deployment + '/v2/mcp') && prompt.includes('CF-Access-Client-Secret'))
+    await choose('All connections')
+    await choose('Claude Code')
+    const template = async () =>
+      JSON.parse(await secure.locator('dialog code').innerText()).mcpServers.postdesk
+    assert.deepEqual(Object.keys((await template()).headers), ['Authorization'])
+    await secure.getByLabel('My API is protected by Cloudflare Access').check()
+    assert.equal((await template()).headers['CF-Access-Client-Id'], '${POSTDESK_ACCESS_CLIENT_ID}')
+    await choose('All connections')
+    await choose('Cursor')
+    assert.equal(
+      (await template()).headers['CF-Access-Client-Secret'],
+      '${env:POSTDESK_ACCESS_CLIENT_SECRET}',
+    )
+  } finally {
+    await secure.close()
+  }
+  await go('X analytics')
+  await dialog.getByLabel('Daily limit (USD)').waitFor()
+  assert.equal(analyticsCalls, 0)
+  await go('Agents & integrations')
+  await shot('agents')
+  await click('Webhooks')
+  await dialog.getByText('Webhooks are off').waitFor()
+  await click('All connections')
+  await click('REST API')
+  await dialog.getByText(origin + '/v2/social-sets', { exact: true }).waitFor()
+  await click('All connections')
+  for (const name of ['Claude Code', 'Cursor', 'Local MCP']) {
+    await click(name)
+    const entry = JSON.parse(await dialog.locator('code').innerText()).mcpServers.postdesk
+    if (name === 'Local MCP') assert.equal(entry.env.POSTDESK_URL, origin)
+    else {
+      assert.equal(entry.url, origin + '/v2/mcp')
+      assert.equal(
+        entry.headers.Authorization,
+        name === 'Cursor' ? 'Bearer ${env:POSTDESK_TOKEN}' : 'Bearer ${POSTDESK_TOKEN}',
+      )
+    }
+    await click('All connections')
+  }
+  await page.setViewportSize({ width: 360, height: 780 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('mobile')
+  const fits = () => dialog.locator('.dialogbody').evaluate((el) => el.scrollWidth <= el.clientWidth + 1)
+  assert.ok(await fits())
+  await click('Grokbot')
+  assert.ok(await fits())
+  await shot('grok')
+  await dialog.getByLabel('Settings section', { exact: true }).selectOption('accounts')
+  await dialog.getByText('Add account', { exact: true }).waitFor()
+  await dialog.getByLabel('Settings section', { exact: true }).selectOption('agents')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 1320, height: 920 })
   await click('Publishing')
   await click('Set up')
   await dialog.getByLabel(/Maximum posts/).fill('2')
@@ -353,6 +428,11 @@ try {
     })
   })
   await click('Agents')
+  await click('Grokbot')
+  await click('Copy prompt')
+  const prompt = await page.evaluate(() => window.copied)
+  assert.ok(prompt.includes(origin + '/v2/mcp') && prompt.includes('list_social_sets'))
+  assert.ok(!prompt.includes(oneTimeKey))
   await click('New agent')
   await page.getByLabel('Agent name').fill('Sample writer')
   await dialog.getByText(/@south_test · API/).click()
@@ -365,7 +445,10 @@ try {
   await click('Copy key')
   await page.getByText('Key copied').waitFor()
   assert.ok(await page.evaluate((key) => window.copied === key, oneTimeKey))
-  await click('Done')
+  await click('Continue setup')
+  await dialog.getByText('Copy prompt').waitFor()
+  assert.ok(!(await dialog.innerText()).includes(oneTimeKey))
+  await click('Close')
   await dialog.waitFor({ state: 'detached' })
   assert.equal(await page.getByLabel('Draft-only key').count(), 0)
   assert.ok(
@@ -454,8 +537,14 @@ try {
   console.log('Passed payment confirmation, checked reply, attachments and clearing a changed target')
   if (!(await button('Analyze').isVisible())) await click('Show sidebar')
   await click('Analyze')
-  await click('Set a budget')
+  await click('Workspace settings')
+  await go('X analytics')
   await dialog.getByLabel('Daily limit (USD)').fill('0.06')
+  await click('Save settings')
+  await button('Load recent posts').waitFor()
+  assert.equal(analyticsCalls, 0)
+  await click('Analytics settings')
+  assert.equal(await dialog.getByLabel('Daily limit (USD)').inputValue(), '0.06')
   const frequency = dialog.getByLabel(/Automatic refresh/)
   assert.equal(await frequency.inputValue(), '24')
   await frequency.selectOption('6')
@@ -485,6 +574,9 @@ try {
   if (process.env.POSTDESK_TEST_SHOT) await page.screenshot({ path: '.wrangler/analytics-desktop.png' })
   await click('Refresh from X')
   assert.equal(await button('Refresh now · $0.06').isDisabled(), true)
+  await click('Adjust daily limit')
+  assert.equal(await dialog.getByLabel('Daily limit (USD)').inputValue(), '0.06')
+  assert.equal(analyticsCalls, 2)
   await click('Close')
   await page.setViewportSize({ width: 390, height: 844 })
   if (await button('Hide sidebar').isVisible()) await click('Hide sidebar')

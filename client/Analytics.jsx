@@ -311,7 +311,39 @@ function Ranking({ report, state, linkedin = false }) {
   )
 }
 
-function Budget({ settings, state, summary, scope, close, complete }) {
+export function WorkspaceBudget({ state, open, complete, wait }) {
+  const [summary, show] = useState(null)
+  const [error, fail] = useState('')
+  useEffect(() => {
+    let active = true
+    api('/api/analytics?days=30')
+      .then((report) => {
+        if (active) show(report.summary)
+      })
+      .catch((e) => {
+        if (active) fail(e.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+  if (error) return <p role="alert">{error}</p>
+  if (!summary) return <p>Loading saved settings…</p>
+  if (!summary.accounts.length)
+    return (
+      <>
+        <p>
+          Connect an X API profile to set a daily analytics limit and choose which profiles refresh
+          automatically.
+        </p>
+        <button className="btn secondary" onClick={() => open('accounts')}>
+          Manage accounts
+        </button>
+      </>
+    )
+  return <Budget settings {...{ state, summary, complete, wait }} />
+}
+function Budget({ settings, state, summary, scope, close, complete, adjust, wait }) {
   const [accountId, choose] = useState(scope || summary.accounts[0]?.accountId)
   const [budget, setBudget] = useState(String(summary.dailyLimit / 1000))
   const [limit, setLimit] = useState(String(summary.limit))
@@ -327,6 +359,7 @@ function Budget({ settings, state, summary, scope, close, complete }) {
     e.preventDefault()
     if (busy) return
     working(true)
+    wait?.(true)
     try {
       const payload = settings
         ? { action: 'settings', dailyLimit, limit: Number(limit), accountIds: ids, intervalHours }
@@ -341,8 +374,139 @@ function Budget({ settings, state, summary, scope, close, complete }) {
     } catch (err) {
       fail(err.message)
       working(false)
+      wait?.(false)
     }
   }
+  const form = (
+    <form className="insForm" onSubmit={save}>
+      {settings ? (
+        <>
+          <div className="note">
+            {usd(Math.max(0, available))} available today · {usd(summary.reserved)} reserved from{' '}
+            {usd(summary.dailyLimit)}
+          </div>
+          <div className="insRow">
+            <label>
+              Daily limit (USD)
+              <input
+                type="number"
+                value={budget}
+                min="0"
+                step=".001"
+                max="100000"
+                required
+                onChange={(e) => setBudget(e.target.value)}
+              />
+            </label>
+            <label>
+              Posts per refresh
+              <input
+                type="number"
+                value={limit}
+                min="5"
+                max="100"
+                required
+                onChange={(e) => setLimit(e.target.value)}
+              />
+            </label>
+          </div>
+          <p>
+            Each refresh checks one follower count and up to {limit} recent posts. It reserves{' '}
+            {usd(price)} even if the request fails.
+          </p>
+          <label>
+            Automatic refresh · {state.zone}
+            <select value={intervalHours} onChange={(e) => setIntervalHours(Number(e.target.value))}>
+              <option value={24}>Daily at 6 AM</option>
+              {[12, 6, 3, 2, 1].map((n) => (
+                <option value={n} key={n}>
+                  {n === 1 ? 'Hourly' : 'Every ' + n + ' hours'}
+                </option>
+              ))}
+            </select>
+          </label>
+          {summary.accounts.map(({ accountId: id }) => {
+            const a = acct(state, id)
+            return (
+              a && (
+                <label key={id} className="insChoice">
+                  <Avatar a={a} size={26} />
+                  {a.handle}
+                  <input
+                    type="checkbox"
+                    checked={ids.includes(id)}
+                    onChange={(e) =>
+                      include(e.target.checked ? [...ids, id] : ids.filter((v) => v !== id))
+                    }
+                  />
+                </label>
+              )
+            )
+          })}
+          <p>
+            {ids.length
+              ? usd(automatic) +
+                ' per day for automatic reads if budget remains. ' +
+                (intervalHours === 24
+                  ? 'New schedules begin tomorrow.'
+                  : 'New schedules start at the next matching hour, including today.')
+              : 'Automatic reads are off. A zero limit also disables manual reads.'}
+          </p>
+          {dailyLimit < automatic && (
+            <p role="alert">Refresh less often, select fewer accounts or raise the daily limit.</p>
+          )}
+        </>
+      ) : (
+        <>
+          <label>
+            Refresh account
+            <select value={accountId} onChange={(e) => choose(Number(e.target.value))}>
+              {summary.accounts.map((a) => (
+                <option value={a.accountId} key={a.accountId}>
+                  {acct(state, a.accountId)?.handle}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>
+            This checks one follower count and up to {summary.limit} posts from the last 29 days. Manual
+            reads share the daily limit with scheduled reads.
+          </p>
+          <p>
+            Today’s available budget is <strong>{usd(Math.max(0, available))}</strong>.{' '}
+            {available < summary.cost && 'Increase the limit or wait until tomorrow.'}
+          </p>
+          {available < summary.cost && (
+            <button type="button" className="btn secondary" disabled={busy} onClick={adjust}>
+              Adjust daily limit
+            </button>
+          )}
+        </>
+      )}
+      <p>
+        Estimates use{' '}
+        <a href="https://docs.x.com/x-api/getting-started/pricing" target="_blank" rel="noreferrer">
+          X standard rates
+        </a>
+        . This limit covers Postdesk analytics only. X determines actual charges.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <button
+        className="btn primary full"
+        disabled={busy || (settings ? dailyLimit < automatic : available < summary.cost)}
+      >
+        {busy
+          ? 'Working…'
+          : settings
+            ? ids.length
+              ? (intervalHours === 24 ? 'Enable daily reads · ' : 'Enable automatic reads · ') +
+                usd(automatic)
+              : 'Save settings'
+            : 'Refresh now · ' + usd(summary.cost)}
+      </button>
+    </form>
+  )
+  if (!close) return form
   return (
     <Modal
       title={settings ? 'Analytics settings' : 'Refresh from X'}
@@ -350,125 +514,7 @@ function Budget({ settings, state, summary, scope, close, complete }) {
         if (!busy) close()
       }}
     >
-      <form className="insForm" onSubmit={save}>
-        {settings ? (
-          <>
-            <div className="insRow">
-              <label>
-                Daily limit (USD)
-                <input
-                  type="number"
-                  value={budget}
-                  min="0"
-                  step=".001"
-                  max="100000"
-                  required
-                  onChange={(e) => setBudget(e.target.value)}
-                />
-              </label>
-              <label>
-                Posts per refresh
-                <input
-                  type="number"
-                  value={limit}
-                  min="5"
-                  max="100"
-                  required
-                  onChange={(e) => setLimit(e.target.value)}
-                />
-              </label>
-            </div>
-            <p>
-              Each refresh checks one follower count and up to {limit} recent posts. It reserves{' '}
-              {usd(price)} even if the request fails.
-            </p>
-            <label>
-              Automatic refresh · {state.zone}
-              <select value={intervalHours} onChange={(e) => setIntervalHours(Number(e.target.value))}>
-                <option value={24}>Daily at 6 AM</option>
-                {[12, 6, 3, 2, 1].map((n) => (
-                  <option value={n} key={n}>
-                    {n === 1 ? 'Hourly' : 'Every ' + n + ' hours'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {summary.accounts.map(({ accountId: id }) => {
-              const a = acct(state, id)
-              return (
-                a && (
-                  <label key={id} className="insChoice">
-                    <Avatar a={a} size={26} />
-                    {a.handle}
-                    <input
-                      type="checkbox"
-                      checked={ids.includes(id)}
-                      onChange={(e) =>
-                        include(e.target.checked ? [...ids, id] : ids.filter((v) => v !== id))
-                      }
-                    />
-                  </label>
-                )
-              )
-            })}
-            <p>
-              {ids.length
-                ? usd(automatic) +
-                  ' per day for automatic reads if budget remains. ' +
-                  (intervalHours === 24
-                    ? 'New schedules begin tomorrow.'
-                    : 'New schedules start at the next matching hour, including today.')
-                : 'Automatic reads are off. A zero limit also disables manual reads.'}
-            </p>
-            {dailyLimit < automatic && (
-              <p role="alert">Refresh less often, select fewer accounts or raise the daily limit.</p>
-            )}
-          </>
-        ) : (
-          <>
-            <label>
-              Refresh account
-              <select value={accountId} onChange={(e) => choose(Number(e.target.value))}>
-                {summary.accounts.map((a) => (
-                  <option value={a.accountId} key={a.accountId}>
-                    {acct(state, a.accountId)?.handle}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p>
-              This checks one follower count and up to {summary.limit} posts from the last 29 days. Manual
-              reads share the daily limit with scheduled reads.
-            </p>
-            <p>
-              Today’s available budget is <strong>{usd(Math.max(0, available))}</strong>.{' '}
-              {available < summary.cost &&
-                'Adjust the daily limit in Analytics settings or wait until the next day.'}
-            </p>
-          </>
-        )}
-        <p>
-          Estimates use{' '}
-          <a href="https://docs.x.com/x-api/getting-started/pricing" target="_blank" rel="noreferrer">
-            X standard rates
-          </a>
-          . This limit covers Postdesk analytics only. X determines actual charges.
-        </p>
-        {error && <p role="alert">{error}</p>}
-        <button
-          className="btn primary full"
-          disabled={busy || (settings ? dailyLimit < automatic : available < summary.cost)}
-        >
-          {busy
-            ? 'Working…'
-            : settings
-              ? ids.length
-                ? (intervalHours === 24 ? 'Enable daily reads · ' : 'Enable automatic reads · ') +
-                  usd(automatic)
-                : 'Save settings'
-              : 'Refresh now · ' + usd(summary.cost)}
-        </button>
-      </form>
+      {form}
     </Modal>
   )
 }
@@ -567,7 +613,16 @@ function Results({ report, state, scope, show }) {
   )
 }
 
-export function Analytics({ state, select, button, accountId, notify, reload, analyticsReturn }) {
+export function Analytics({
+  state,
+  select,
+  button,
+  accountId,
+  notify,
+  reload,
+  analyticsReturn,
+  budgetVersion,
+}) {
   const members = state.accounts.filter(
     (a) => state.live && a.platform === 'linkedin' && a.method === 'api' && !a.page,
   )
@@ -607,7 +662,7 @@ export function Analytics({ state, select, button, accountId, notify, reload, an
     return () => {
       ignore = true
     }
-  }, [isX, query, version])
+  }, [isX, query, version, budgetVersion])
   const show = (settings) => dialog({ settings, summary: report.summary, scope })
   const complete = (msg) => {
     dialog(null)
@@ -703,7 +758,16 @@ export function Analytics({ state, select, button, accountId, notify, reload, an
           )}
         </div>
       </div>
-      {modal && <Budget {...modal} state={state} close={() => dialog(null)} complete={complete} />}
+      {modal && (
+        <Budget
+          key={String(modal.settings)}
+          adjust={() => show(true)}
+          {...modal}
+          state={state}
+          close={() => dialog(null)}
+          complete={complete}
+        />
+      )}
     </section>
   )
 }
