@@ -1,0 +1,281 @@
+diff --git a/build.mjs b/build.mjs
+index db62945..49ce202 100644
+--- a/build.mjs
++++ b/build.mjs
+@@ -8,3 +8,3 @@ const gh = 'https://github.com/Onyx-Dev-Labs/postdesk'
+ const css = '<style>'+read('site.css')+'</style>'
+-const events = '<script defer src="/events.js"></script>'
++const events = '<script defer src="/events.js"></script><script defer src="/analytics.js"></script>'
+ const logo = original.match(/<div class="logo">(.+?)<\/div>/)[1]
+@@ -18,3 +18,7 @@ function header(path){
+ }
+-const footer = '<footer class="wrap">'+brand+'<small>Open source · MIT license</small><a href="/docs">Documentation</a><a href="/faq">FAQ</a><a href="/privacy">Privacy</a><a href="'+gh+'/discussions">Community</a><a href="'+gh+'">GitHub</a></footer>'
++const consent = `<aside id="analytics-choice" aria-label="Google Analytics" hidden>
++  <p><strong>Allow Google Analytics?</strong> With your permission, we use cookies to measure page views, GitHub and deploy clicks, and hosting votes. Our own counters work separately. <a href="/privacy">Privacy details</a></p>
++  <div><button type="button" id="ga-decline">Decline</button><button type="button" id="ga-allow">Allow</button></div>
++</aside>`
++const footer = '<footer class="wrap">'+brand+'<small>Open source · MIT license</small><a href="/docs">Documentation</a><a href="/faq">FAQ</a><a href="/privacy">Privacy</a><button type="button" id="ga-settings" hidden>Analytics settings</button><a href="'+gh+'/discussions">Community</a><a href="'+gh+'">GitHub</a></footer>'+consent
+ const schema=(obj)=>'<script type="application/ld+json">'+JSON.stringify({'@context':'https://schema.org',...obj}).replaceAll('<','\\u003c')+'</script>'
+diff --git a/public/analytics.js b/public/analytics.js
+new file mode 100644
+index 0000000..ca1f9bf
+--- /dev/null
++++ b/public/analytics.js
+@@ -0,0 +1,140 @@
++// Loaded only by the landing Worker. No Google code or pings before opt-in.
++(() => {
++  if (location.origin !== "https://postdesk.fyi") return;
++  const id = "G-YFGY5CTMYX";
++  const key = "pd.analytics.v1";
++  const lifetime = 180 * 86400;
++  const panel = document.getElementById("analytics-choice");
++  const settings = document.getElementById("ga-settings");
++  const allow = document.getElementById("ga-allow");
++  const decline = document.getElementById("ga-decline");
++  const disabled = "ga-disable-" + id;
++  let active = false;
++
++  function blocked() {
++    return (
++      !navigator.cookieEnabled ||
++      navigator.globalPrivacyControl ||
++      navigator.doNotTrack === "1" ||
++      window.doNotTrack === "1"
++    );
++  }
++
++  function preference() {
++    if (blocked()) return "no";
++    try {
++      const choice = JSON.parse(localStorage.getItem(key));
++      if (choice?.until > Date.now() && ["yes", "no"].includes(choice.value))
++        return choice.value;
++    } catch {
++      return "no";
++    }
++  }
++
++  function stop() {
++    window[disabled] = true;
++    active = false;
++    for (const pair of document.cookie.split("; ")) {
++      const name = pair.split("=")[0];
++      if (/^pdsite_ga(?:_|$)/.test(name))
++        document.cookie = name + "=; Max-Age=0; Path=/; Secure; SameSite=Lax";
++    }
++  }
++
++  function start() {
++    if (active) return;
++    const canonical = document.querySelector('link[rel="canonical"]').href;
++    active = true;
++    window[disabled] = false;
++    window.dataLayer = window.dataLayer || [];
++    window.gtag = function () {
++      window.dataLayer.push(arguments);
++    };
++    window.gtag("consent", "default", {
++      analytics_storage: "granted",
++      ad_storage: "denied",
++      ad_user_data: "denied",
++      ad_personalization: "denied",
++    });
++
++    // The Worker serves a fixed set of canonical pages. Never forward the
++    // incoming URL, referrer, link destination, or first-party cookie values.
++    const config = {
++      page_location: canonical,
++      page_referrer: "",
++      ignore_referrer: true,
++      allow_google_signals: false,
++      allow_ad_personalization_signals: false,
++      cookie_domain: "none",
++      cookie_prefix: "pdsite",
++      cookie_flags: "SameSite=Lax;Secure",
++      cookie_expires: lifetime,
++      cookie_update: false,
++    };
++    // Set defaults before initialization. Config alone can allow the initial
++    // hit to include campaign values, referrers and domain-wide cookies.
++    window.gtag("set", config);
++    window.gtag("js", new Date());
++    window.gtag("config", id, config);
++    const tag = document.createElement("script");
++    tag.async = true;
++    tag.referrerPolicy = "no-referrer";
++    tag.src = "https://www.googletagmanager.com/gtag/js?id=" + id;
++    document.head.append(tag);
++  }
++
++  function apply() {
++    const value = preference();
++    panel.hidden = !!value;
++    settings.hidden = !!blocked();
++    if (value === "yes") start();
++    else {
++      const reload = active;
++      stop();
++      // Unload Google's timers and listeners after withdrawal.
++      if (reload) location.reload();
++    }
++  }
++
++  function choose(value) {
++    try {
++      localStorage.setItem(
++        key,
++        JSON.stringify({ value, until: Date.now() + lifetime * 1000 }),
++      );
++    } catch {
++      stop();
++      panel.hidden = true;
++      settings.hidden = true;
++      return;
++    }
++    const returnFocus = panel.contains(document.activeElement);
++    apply();
++    if (returnFocus) settings.focus({ preventScroll: true });
++  }
++
++  settings.addEventListener("click", () => {
++    panel.hidden = false;
++    decline.focus();
++  });
++  decline.addEventListener("click", () => choose("no"));
++  allow.addEventListener("click", () => choose("yes"));
++  window.addEventListener("storage", (e) => {
++    if (e.key === key || e.key === null) apply();
++  });
++  window.addEventListener("pageshow", apply);
++  document.addEventListener("visibilitychange", () => {
++    if (!document.hidden) apply();
++  });
++  for (const [signal, event] of [
++    ["postdesk:github", "github_click"],
++    ["postdesk:deploy", "deploy_cloudflare_click"],
++    ["postdesk:hosting-vote", "paid_hosting_vote"],
++  ]) {
++    document.addEventListener(signal, () => {
++      if (active && preference() === "yes")
++        window.gtag("event", event, { send_to: id });
++    });
++  }
++  apply();
++})();
+diff --git a/public/events.js b/public/events.js
+index 9320123..cfe3493 100644
+--- a/public/events.js
++++ b/public/events.js
+@@ -42,2 +42,3 @@
+       record("githubClicks");
++      document.dispatchEvent(new Event("postdesk:github"));
+     } else if (
+@@ -47,2 +48,3 @@
+       record("deployClicks");
++      document.dispatchEvent(new Event("postdesk:deploy"));
+     }
+diff --git a/src/home.html b/src/home.html
+index e02fafb..b6b1e0a 100644
+--- a/src/home.html
++++ b/src/home.html
+@@ -80,2 +80,5 @@ async function sync(change){
+    const info=await response.json();
++   if(change && !voted && info.voted===true && response.headers.get('X-Postdesk-Vote')==='created'){
++     document.dispatchEvent(new Event('postdesk:hosting-vote'));
++   }
+    voted=info.voted;
+diff --git a/src/pages.mjs b/src/pages.mjs
+index 67b1fd7..6523437 100644
+--- a/src/pages.mjs
++++ b/src/pages.mjs
+@@ -119,4 +119,8 @@ ${picture('agents','Select a connection method in Agents and integrations')}`],
+ <p>Voting sets a separate cookie for one year. We keep a random vote identifier so the vote can be counted and undone. Only the total vote count is public. Undo your vote on the same browser before clearing cookies. Deleting the cookie alone leaves the vote in the count.</p>
+-<h2>What people use</h2><p>We count clicks to GitHub and the deployment service, plus walkthrough starts, halfway views and completions. We retain daily counts for up to 90 days. We count each action once per tab using session storage. Completion requires playback to end with at least 95% watched. The event payload contains only the action name. A deployment click does not tell us whether installation succeeded.</p>
++<h2>Our own usage counts</h2><p>We count clicks to GitHub and the deployment service, plus walkthrough starts, halfway views and completions. We retain daily counts for up to 90 days. We count each action once per tab using session storage. Completion requires playback to end with at least 95% watched. The event payload contains only the action name. A deployment click does not tell us whether installation succeeded.</p>
+ <p>We skip visit and engagement measurement when your browser sends Do Not Track or Global Privacy Control. You can still vote. Cookies and tab storage can be cleared in your browser settings. Aggregate voting history may outlast individual visit records.</p>
++<h2>Optional Google Analytics</h2>
++<p>If you select Allow, Google Analytics 4 uses cookies on postdesk.fyi to measure page views, clicks to the GitHub repository and Deploy to Cloudflare, and successful votes for paid hosting. Google receives the page address without query strings or fragments, browser and device information, and random analytics identifiers. Google processes your IP address to estimate location. We disable advertising features and exclude vote identifiers, account details and form entries.</p>
++<p>Decline to keep Google Analytics off. Our own counters work separately. Use Analytics settings in the footer to change your mind. We remember your choice in this browser for up to 180 days. Withdrawing consent stops future collection and removes our Google Analytics cookies. It does not erase earlier reports. <a href="https://policies.google.com/technologies/partner-sites">How Google uses data from partner sites</a>.</p>
++<p>Google Analytics stays off when Do Not Track or Global Privacy Control is on. We only use this tag on the marketing site. It is absent from the demo and self-hosted app.</p>
+ <h2>Your own installation</h2><p>Your host stores accounts, drafts, media, approvals, delivery records and credentials. Postdesk does not send a copy of your self-hosted drafts to this marketing site. Your administrator controls backups, access, retention and deletion. Ask that administrator about requests concerning a workspace.</p>
+diff --git a/src/site.css b/src/site.css
+index 2e67bda..2703f5f 100644
+--- a/src/site.css
++++ b/src/site.css
+@@ -84 +84,42 @@ header .compact{margin-right:14px}.help{margin-bottom:48px}
+ .paths a,.article a:not(.btn),.help a{white-space:normal;overflow-wrap:anywhere}
++
++#analytics-choice {
++  position: fixed;
++  inset: auto 16px 16px;
++  z-index: 10;
++  margin: auto;
++  max-width: 830px;
++  padding: 18px 22px;
++  background: #14233c;
++  color: white;
++  box-shadow: 0 8px 32px #14233c30;
++  border-radius: 16px;
++  font-size: 14px;
++  line-height: 1.5;
++}
++#analytics-choice:not([hidden]), #analytics-choice div {
++  display: flex;
++  align-items: center;
++  gap: 16px;
++}
++#analytics-choice p { margin: 0; color: inherit; font: inherit; }
++#analytics-choice a, #ga-settings { text-decoration: underline; text-underline-offset: 3px; }
++#analytics-choice button {
++  border: 1px solid #cad9ff;
++  color: #14233c;
++  background: white;
++  border-radius: 9px;
++  padding: 10px 16px;
++  font-weight: 600;
++  flex: 1;
++}
++body:has(#analytics-choice:not([hidden])) { padding-bottom: 145px; }
++@media(max-width:700px) {
++  #analytics-choice:not([hidden]) { display: block; padding: 16px; }
++  #analytics-choice div { margin-top: 12px; }
++  body:has(#analytics-choice:not([hidden])) { padding-bottom: 300px; }
++}
++@media(max-height:450px) {
++  #analytics-choice { position: static; margin: 12px; }
++  body:has(#analytics-choice:not([hidden])) { padding-bottom: 0; }
++}
+diff --git a/vote.test.mjs b/vote.test.mjs
+index 56fcfb8..258c357 100644
+--- a/vote.test.mjs
++++ b/vote.test.mjs
+@@ -106,3 +106,6 @@ test("Flight, canonical domain, and reversible hosting poll", async (t) => {
+   assert.deepEqual(await first.json(), { voted: true, total: 1 });
+-  assert.deepEqual(await (await hit(cookie, true)).json(), {
++  assert.equal(first.headers.get("X-Postdesk-Vote"), "created");
++  const repeat = await hit(cookie, true);
++  assert.equal(repeat.headers.get("X-Postdesk-Vote"), null);
++  assert.deepEqual(await repeat.json(), {
+     voted: true,
+@@ -249,2 +252,3 @@ test("Opt-outs, destination checks and per-tab playback milestones", () => {
+       window: {},
++      Event,
+       URL,
+diff --git a/worker.mjs b/worker.mjs
+index 7eedbb5..0644491 100644
+--- a/worker.mjs
++++ b/worker.mjs
+@@ -210,2 +210,3 @@ export class HostingInterest {
+             if (changed) {
++              headers["X-Postdesk-Vote"] = "created";
+               // Attribute only a browser that actually visited today, including tabs open past midnight.
+@@ -261,3 +262,3 @@ export default {
+       return new Response(null, { status: 405 });
+-    if (url.pathname === "/events.js") {
++    if (url.pathname === "/events.js" || url.pathname === "/analytics.js") {
+       const asset = await env.ASSETS.fetch(new URL(url.pathname, url));
+@@ -330,3 +331,3 @@ export default {
+         "Content-Security-Policy":
+-          "default-src 'none'; img-src 'self' data:; media-src 'self'; font-src data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
++          "default-src 'none'; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com; media-src 'self'; font-src data:; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://analytics.google.com https://region1.analytics.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+         "Referrer-Policy": "no-referrer",
